@@ -39,3 +39,40 @@ scripts/xlsx_to_json.py   rebuild pspa.json from the sheet export
 agent/            optional AI back end for later
 ```
 Painting credits are in `assets/img/art/CREDITS.md`. The motion curves come from OpenDesign v0.27.4 (Apache-2.0).
+
+## Personas (v6)
+
+The Overview is curated for the role picked at sign-in (switch any time in the
+sidebar "View as" menu or the toolbar):
+
+| Persona | Question | Key views |
+|---|---|---|
+| VP / Executive | How is our seller base doing? | Avg 3-mo PHS, healthy sales %, sales at risk, verified problem sellers, Protect/Grow/Fix now/Replace tiles, monthly healthy vs at-risk bars, top-10 fix waterfall, trust badge |
+| Partner manager | Who do I call this week, and why? | Big sellers to fix, sales at risk next month, sudden drops, slipping; seller vs category bars, seller-vs-courier chart, root-cause bars, priority call list |
+| Procurement | Who should we renegotiate with or replace? | Weak-vendor sales, costly/slow vendors, top-10% concentration, shipping cost index; cost vs on-time quadrant, category mix, weak vendors with backups |
+
+Shared controls: category filter, "Test different PHS priorities" sliders
+(total 100%), 3-month standards popup, click-any-seller summary card, and the
+"Behind the numbers" validation drawer.
+
+### Data
+* `data/pspa.json` – main sheet (scorecards, exec monthly, backtest, validation).
+* `data/pspa_v3.json` – per-seller operating rates (late shipping, courier
+  delays, reviews, freight) from `PSPA_v3_CausalGuard_Analysis.xlsx`:
+  `python3 scripts/v3_to_json.py PSPA_v3_CausalGuard_Analysis.xlsx`
+  These rates exist for Aug 2018 only; other months show a note.
+
+## Landing page (v7)
+
+`#/` (signed out) and `#/welcome` show a scroll-driven story before sign-in:
+intro title → a pinned 3D gallery of 24 plates (c. 10,000 BCE → 2010s) flying
+outward along X/Y/Z → the 2020s cover image grows in at ~70% → the intro title
+fades out word by word (60–75%) and "Today, it can be measured." fades in
+(80–95%) → call to action (Sign in / Consult us). Sign-in moved to `#/signin`.
+
+* Code: `assets/js/landing.js`, styles at the end of `assets/css/app.css`.
+* Words, plate list and gallery length: `LANDING` in `assets/js/config.js`.
+* Libraries are bundled in `assets/vendor/` (GSAP 3.13 + ScrollTrigger +
+  SplitText under the GSAP no-charge standard licence; Lenis 1.3, MIT).
+* Reduced motion (or `?static=1`) shows a plain timeline grid instead.
+* Plates in `assets/img/eras/` are AI-generated archival-style illustrations.

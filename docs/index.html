@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PSPA · Partner health</title>
+  <meta name="description" content="PSPA partner health dashboard: healthy sales share, revenue at risk and the sellers that need attention.">
+  <script>
+    /* Theme before first paint: saved choice, else the OS preference. */
+    (function() {
+      var t; try { t = localStorage.getItem('pspa_theme'); } catch (x) {}
+      if (t !== 'light' && t !== 'dark') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif&family=JetBrains+Mono:wght@500&family=Noto+Emoji:wght@400&display=swap">
+  <link rel="preload" as="image" href="assets/img/art/01-bruegel-hunters-in-the-snow.jpg">
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+  <div id="app"></div>
+  <noscript><p style="padding:24px">This dashboard needs JavaScript enabled.</p></noscript>
+  <script src="assets/js/config.js"></script>
+  <script src="assets/js/motion.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/app.js"></script>
+</body>
+</html>

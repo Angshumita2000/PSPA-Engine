@@ -53,7 +53,7 @@ SECRET = ENV.get('SESSION_SECRET') or secrets.token_hex(32)
 if not ENV.get('SESSION_SECRET'):
   print('WARNING: SESSION_SECRET not set; sessions reset when the service restarts', flush=True)
 ADMINS = [norm(x) for x in csv('ADMIN_EMAILS')]
-ORIGINS = csv('ALLOWED_ORIGINS')                       # e.g. https://angshumita2000.github.io
+ORIGINS = [o.lower().rstrip('/') for o in csv('ALLOWED_ORIGINS')]   # e.g. https://angshumita2000.github.io
 AUTO_APPROVE = ENV.get('AUTO_APPROVE', 'true').lower() == 'true'
 NEEDS_APPROVAL = csv('REQUIRE_APPROVAL_FOR')           # e.g. "exec" -> exec requests wait for an admin
 ALLOWED_DOMAINS = [norm(x) for x in csv('ALLOWED_EMAIL_DOMAINS')]
@@ -282,7 +282,7 @@ class Handler(BaseHTTPRequestHandler):
   server_version = 'pspa'
 
   def _cors(self):
-    origin = self.headers.get('Origin', '')
+    origin = self.headers.get('Origin', '').lower()
     if not ORIGINS or origin in ORIGINS:
       self.send_header('Access-Control-Allow-Origin', origin or '*')
       self.send_header('Vary', 'Origin')
@@ -311,7 +311,7 @@ class Handler(BaseHTTPRequestHandler):
     self._send(200, {'ok': True, 'service': 'pspa-backend'})
 
   def do_POST(self):  # noqa: N802
-    origin = self.headers.get('Origin', '')
+    origin = self.headers.get('Origin', '').lower()
     if ORIGINS and origin and origin not in ORIGINS:
       return self._send(403, {'ok': False, 'error': 'origin_not_allowed'})
     n = int(self.headers.get('Content-Length') or 0)

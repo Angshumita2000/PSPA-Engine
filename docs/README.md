@@ -76,3 +76,11 @@ fades out word by word (60–75%) and "Today, it can be measured." fades in
   SplitText under the GSAP no-charge standard licence; Lenis 1.3, MIT).
 * Reduced motion (or `?static=1`) shows a plain timeline grid instead.
 * Plates in `assets/img/eras/` are AI-generated archival-style illustrations.
+
+## Access, roles, backend and Stella
+
+* The access list, access requests, feedback and the AI helper run in a private backend on **Google Cloud Run** with **Firestore** (folder `backend/`). There is no Google Sheet.
+* `.github/workflows/deploy.yml` deploys the backend and this site on every push to `main`. Keys live only in GitHub Secrets. See `backend/SETUP.md`.
+* **Roles:** Executive / VP is the admin (every view plus Users & access). Partner manager and Procurement lead see only their own view.
+* **Empty months** show "Data not available", and charts still draw. Missing reasons show "Need more info".
+* **Stella** (✦, bottom-right) answers from the dashboard data (RAG + Gemini) and says where to click.

@@ -8,7 +8,7 @@ Run locally:
     pip install fastapi uvicorn httpx
     export GEMINI_API_KEY=...            # from Google AI Studio
     uvicorn fastapi_agent:app --port 8080
-Then set AI_ENDPOINT: 'https://<your-host>/ask' in assets/js/config.js.
+Then set AI_ENDPOINT: 'https://angshumita2000.github.io/PSPA-Engine/#/' in assets/js/config.js.
 Deploy anywhere that runs Python (Cloud Run, Render, Railway, Fly.io...).
 """
 
@@ -20,7 +20,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_API_KEY = os.environ.get("AQ.Ab8RN6IlTVE38_IyLEqoYGJ36m42pG4g6tUUtH8fnXFjjwA0ww", "")
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "https://jaspriyac.github.io")
 

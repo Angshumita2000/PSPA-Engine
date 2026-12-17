@@ -41,6 +41,13 @@
   async function load() {
     if (RAW) return RAW;
     var src = new URLSearchParams(location.search).get('source') || CFG.DATA_SOURCE;
+    if (CFG.DATA_VIA_BACKEND && window.PSPA_API && window.PSPA_API.configured()) {
+      var res = await window.PSPA_API.api('data');
+      if (!res.ok) throw new Error(res.error === 'session_expired' ? 'Your session has ended. Please sign in again.' : 'Data is not available right now.');
+      RAW = res.data.main; RAW.v3 = res.data.v3 || null;
+      index();
+      return RAW;
+    }
     if (src === 'sheet') {
       var tabs = {};
       await Promise.all(Object.keys(CFG.TABS).map(async function(k) {
@@ -136,6 +143,7 @@
     var main = issues[0] ? issues.join(', ') :
       (bool(r.is_borderline) && r.borderline_metrics ? 'Close to the limit on ' + String(r.borderline_metrics).split(',').map(function(b) { return ISSUE[b.trim()] || b; }).join(', ') :
       (weakest != null && dims[weakest] < cat[weakest] ? 'Weak on ' + DIM_NAMES[weakest].toLowerCase() : 'No issue'));
+    if (!main || (main === 'No issue' && !bool(r.passes_standards))) main = 'Need more info';
     var v = (m === IDX.v3Month) ? IDX.v3[r.seller_id] : null;
     var ops = v ? {
       odr: num(v.raw_odr_pct), lateDisp: num(v.late_dispatch_pct), carrierLate: num(v.carrier_late_delivery_pct),
@@ -153,15 +161,15 @@
     var hist = IDX.bySeller[r.seller_id] || [];
     var prevRow = hist.filter(function(h) { return month(h.month) < m; }).pop();
     var suddenDrop = bool(r.anomaly_flag) && !!prevRow && bool(prevRow.passes_standards);
-    var real = bool(r.confirmed_breach) ? 'Yes' : (!bool(r.passes_standards) ? 'Not yet sure' : '—');
+    var real = bool(r.confirmed_breach) ? 'Yes' : (!bool(r.passes_standards) ? 'Not yet sure' : 'Need more info');
     return {
       id: String(r.seller_id).slice(0, 8), fullId: String(r.seller_id), category: r.peer_group,
-      status: st.key, statusLabel: st.label, phs3: phs3(r), phs: phsNow(r), trend: r.trend_label || r.trend,
+      status: st.key, statusLabel: st.label, phs3: phs3(r), phs: phsNow(r), trend: r.trend_label || r.trend || 'Need more info',
       passes: bool(r.passes_standards), confirmed: bool(r.confirmed_breach), real: real,
       tile: TILE[action(r.recommended_action)] || 'coach', suddenDrop: suddenDrop,
       slipping: bool(r.passes_standards) && /Declin/.test(r.trend_label || ''),
       ops: ops, flags: flags, breaches: r.breach_list ? String(r.breach_list).split(',').map(function(b) { return b.trim(); }) : [],
-      action: action(r.recommended_action), issues: issues, mainIssue: main,
+      action: action(r.recommended_action) || 'Need more info', issues: issues, mainIssue: main,
       gmv: num(r.gmv), gmv3: num(r.gmv_3m),
       risk: w ? (num(w.pred_overall_risk_prob) || 0) * 100 : null,
       expected: w ? num(w.expected_gmv_at_risk_brl) : null,

@@ -46,7 +46,7 @@ window.PSPA_LANDING = (function() {
       '</section>' +
       '<section class="ld-outro"><div class="label">PSPA · Partner Synergy &amp; Performance Analytics</div><h2>' + e(L.CTA_TITLE) + '</h2>' +
         '<p class="ld-lede">' + e(L.CTA_LEDE) + '</p>' +
-        '<ul class="ld-facts">' + L.FACTS.map(function(f) { return '<li><b class="num">' + e(f[0]) + '</b><span>' + e(f[1]) + '</span></li>'; }).join('') + '</ul>' +
+        '<ul class="ld-about">' + (L.ABOUT || []).map(function(f, i) { return '<li><span class="label">0' + (i + 1) + '</span><h3>' + e(f.h) + '</h3><p>' + e(f.p) + '</p></li>'; }).join('') + '</ul>' +
         '<div class="row"><a class="btn btn-primary" href="#/signin">Sign in to the dashboard →</a><a class="btn" href="#/consult">New here? Consult us</a></div>' +
         '<p class="fine">Illustrations: AI-generated archival-style plates made for this project. Data: Olist public marketplace dataset, 2017–2018.</p></section>' +
     '</div>';

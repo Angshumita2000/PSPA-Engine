@@ -8,6 +8,7 @@
   app.js calls window.PSPA_PERSONAS(UI) with its helpers.
 */
 window.PSPA_PERSONAS = function(UI) {
+  var NA = UI.NA || 'Data not available';
   var D = UI.D, CFG = UI.CFG, S = UI.S, e = UI.e, $ = UI.$, $$ = UI.$$, pct = UI.pct, money = UI.money, kpi = UI.kpi, css = UI.css;
 
   var PERSONAS = [
@@ -30,15 +31,15 @@ window.PSPA_PERSONAS = function(UI) {
     coach: 'Coach on the weakest area before it becomes a breach.'
   };
   function persona() { return PERSONAS.filter(function(p) { return p.id === S.persona; })[0] || PERSONAS[0]; }
-  function score(v) { return v == null ? '—' : v.toFixed(0); }
-  function opsNote(P) { return P.hasOps ? '' : '<p class="fine">Shipping, courier and review rates are available for ' + D.labelMonth(P.opsMonth) + ' only. Switch the month to see them.</p>'; }
+  function score(v) { return v == null ? NA : v.toFixed(0); }
+  function opsNote(P) { return P.hasOps ? '' : '<p class="na-block">Data not available for ' + D.labelMonth(P.month) + ': shipping, courier and review rates exist for ' + D.labelMonth(P.opsMonth) + ' only.</p>'; }
 
   /* ------------------------------------------------------------ toolbar -- */
   function toolbar() {
     var w = D.weights(), names = D.dimNames;
     return '<div class="ptools reveal" style="--i:1">' +
-      '<div class="seg" role="group" aria-label="View as">' + PERSONAS.map(function(p) {
-        return '<button type="button" data-persona="' + p.id + '" aria-pressed="' + (S.persona === p.id) + '">' + e(p.short) + '</button>'; }).join('') + '</div>' +
+      (UI.isAdmin() ? '<div class="seg" role="group" aria-label="View as">' + PERSONAS.map(function(p) {
+        return '<button type="button" data-persona="' + p.id + '" aria-pressed="' + (S.persona === p.id) + '">' + e(p.short) + '</button>'; }).join('') + '</div>' : '') +
       '<label class="ptools-cat"><span class="label">Category</span><select class="input" id="pCat"><option value="">All categories</option>' +
         D.categories().map(function(c) { return '<option' + (c === S.category ? ' selected' : '') + '>' + e(c) + '</option>'; }).join('') + '</select></label>' +
       '<button type="button" class="btn btn-text" id="wToggle" aria-expanded="' + !!S.weightsOpen + '" aria-controls="wPanel">' + (S.weightsOpen ? '▾' : '▸') + ' Test different PHS priorities' + (D.weights().join() === D.defaultWeights().join() ? '' : ' <span class="tag-on">custom</span>') + '</button>' +
@@ -99,7 +100,7 @@ window.PSPA_PERSONAS = function(UI) {
       '<div class="scard-h"><span class="mono">' + e(s.id) + '</span><span class="dim">' + e(s.category) + '</span></div>' +
       '<dl>' +
         '<dt>Verdict</dt><dd><b>' + e(t.name) + '</b> · PHS ' + score(s.phs3) + ' · ' + e(s.statusLabel.toLowerCase()) + '</dd>' +
-        '<dt>Biggest strength</dt><dd>' + (best != null ? e(s.dimNames[best]) + ' ' + score(s.dims[best]) + ' vs ' + score(s.catDims[best]) + ' category' : '—') + '</dd>' +
+        '<dt>Biggest strength</dt><dd>' + (best != null ? e(s.dimNames[best]) + ' ' + score(s.dims[best]) + ' vs ' + score(s.catDims[best]) + ' category' : NA) + '</dd>' +
         '<dt>Main issue</dt><dd>' + e(issue) + '</dd>' +
         '<dt>Next step</dt><dd>' + e(NEXT[s.tile] || NEXT.coach) + '</dd>' +
       '</dl></div>';
@@ -109,9 +110,9 @@ window.PSPA_PERSONAS = function(UI) {
     UI.openDrawer('<div class="drawer-h"><div style="flex:1"><div class="label">Seller summary · ' + D.labelMonth(S.month) + '</div><h2 id="drTitle" style="font-family:var(--mono);font-size:24px">' + e(s.id) + '</h2></div><button class="btn btn-text" data-close type="button">Close ✕</button></div>' +
       '<div class="drawer-b">' + card(s) +
       (s.ops ? '<div class="facts"><div><div class="label">Late shipping</div><div class="v">' + pct(s.ops.lateDisp) + '</div></div><div><div class="label">Courier late</div><div class="v">' + pct(s.ops.carrierLate) + '</div></div>' +
-        '<div><div class="label">Bad reviews</div><div class="v">' + pct(s.ops.negRev) + '</div></div><div><div class="label">Avg rating</div><div class="v">' + (s.ops.avgReview == null ? '—' : s.ops.avgReview.toFixed(2) + '★') + '</div></div></div>' : '') +
-      '<div class="row"><button class="btn btn-primary" id="fullCard" type="button">Open full scorecard →</button></div></div>');
-    $('#fullCard').addEventListener('click', function() { UI.closeDrawer(); UI.selectVendor(id); });
+        '<div><div class="label">Bad reviews</div><div class="v">' + pct(s.ops.negRev) + '</div></div><div><div class="label">Avg rating</div><div class="v">' + (s.ops.avgReview == null ? NA : s.ops.avgReview.toFixed(2) + '★') + '</div></div></div>' : '') +
+      (UI.isAdmin() ? '<div class="row"><button class="btn btn-primary" id="fullCard" type="button">Open full scorecard →</button></div>' : '') + '</div>');
+    var fc = $('#fullCard'); if (fc) fc.addEventListener('click', function() { UI.closeDrawer(); UI.selectVendor(id); });
   }
   function bindCards(root) { $$('[data-card]', root).forEach(function(b) { b.addEventListener('click', function(ev) { ev.stopPropagation(); openCard(b.dataset.card); }); }); }
 
@@ -158,7 +159,7 @@ window.PSPA_PERSONAS = function(UI) {
       (xs.length ? '<ul class="plain">' + xs.map(function(s) {
         return '<li><button type="button" class="rowbtn" data-card="' + e(s.fullId) + '"><span class="mono">' + e(s.id) + '</span><span class="dim" style="width:180px">' + e(s.category) + '</span>' +
           '<span class="num" style="width:70px">PHS ' + score(s.phs3) + '</span><span class="muted grow">' + e(s.mainIssue) + '</span><span class="num">' + money(s.gmv3, true) + '</span></button></li>';
-      }).join('') + '</ul>' : '<p class="muted">No sellers in this group for the current filter.</p>') + '</div>';
+      }).join('') + '</ul>' : '<p class="na-block">Data not available: no sellers in this group for the current filter.</p>') + '</div>';
     bindCards(box);
   }
 
@@ -172,7 +173,7 @@ window.PSPA_PERSONAS = function(UI) {
     v.insertAdjacentHTML('beforeend',
       '<section class="kpis reveal" style="--i:2" aria-label="Key metrics">' +
         kpi('Big sellers to fix now', String(M.bigFix.length), money(M.bigFix.reduce(function(t, s) { return t + (s.gmv3 || 0); }, 0), true) + ' of 3-mo sales, breaking a rule') +
-        kpi('Sales at risk next month', M.riskNext == null ? '—' : money(M.riskNext, true), M.riskNext == null ? 'Forecast for ' + D.labelMonth(P.forecastMonth) + ' only' : 'Likely to slip without action') +
+        kpi('Sales at risk next month', M.riskNext == null ? NA : money(M.riskNext, true), M.riskNext == null ? 'Forecast for ' + D.labelMonth(P.forecastMonth) + ' only' : 'Likely to slip without action') +
         kpi('Sudden drop alerts', String(M.drops.length), 'Passed last month, now flagged') +
         kpi('Passing, but slipping', String(M.slipping.length), 'OK today, trending down') +
       '</section>' +
@@ -187,13 +188,13 @@ window.PSPA_PERSONAS = function(UI) {
               '<div class="hbar-t"><i style="width:' + (val || 0) + '%;background:' + (low ? 'var(--bad)' : 'var(--chart-1)') + '"></i>' +
               (c != null ? '<b class="cat" style="left:' + c + '%" title="Category average ' + c.toFixed(0) + '"></b>' : '') + '<b class="fifty"></b></div>' +
               '<span class="num">' + score(val) + '<span class="dim"> / ' + score(c) + '</span></span></div>';
-          }).join('') + '<p class="fine">Bar = seller · red tick = same-category average · dashed = typical seller (50).</p>' : '<p class="muted">No sellers for this filter.</p>') + '</div>' +
-        '<div><div class="section-h"><div><div class="label">Summary card</div><h2>The short version</h2></div></div>' + (f ? card(f) : '') + '</div>' +
+          }).join('') + '<p class="fine">Bar = seller · red tick = same-category average · dashed = typical seller (50).</p>' : '<p class="na-block">Data not available: no sellers for this month and filter.</p>') + '</div>' +
+        '<div><div class="section-h"><div><div class="label">Summary card</div><h2>The short version</h2></div></div>' + (f ? card(f) : '<p class="na-block">Data not available.</p>') + '</div>' +
       '</section>' +
       '<section class="section split reveal" style="--i:4">' +
         '<div><div class="section-h"><div><div class="label">Fairness</div><h2>Is it the seller’s fault or the courier’s?</h2></div>' +
           '<div class="legend"><span><i></i>Late packing (seller)</span><span><i class="d"></i>Late delivery (courier)</span></div></div>' +
-          (M.courier.length ? '<div class="chart" id="courierChart"></div>' : '<p class="muted">Courier data not loaded.</p>') +
+          '<div class="chart" id="courierChart"></div>' +
           '<p class="fine">Marketplace, by month. Dashed red = 18% late-shipping limit: above it, the seller is responsible.</p>' +
           (f && f.ops ? '<p class="verdict">' + e(f.id) + ': late packing <b>' + pct(f.ops.lateDisp) + '</b>, courier late <b>' + pct(f.ops.carrierLate) + '</b> → ' +
             (f.ops.lateDisp > 18 ? 'the seller’s responsibility.' : f.ops.carrierLate > f.ops.lateDisp ? 'mostly the courier; don’t penalise the seller.' : 'within the limit.') + '</p>' : opsNote(P)) + '</div>' +
@@ -207,16 +208,16 @@ window.PSPA_PERSONAS = function(UI) {
         (list.length ? '<div class="table-wrap"><table class="table calls"><thead><tr><th>Seller</th><th>Category</th><th class="r">3-mo PHS</th><th>What went wrong</th><th>Real issue?</th><th>Trend</th><th>Next step</th><th>Last 6 months</th></tr></thead><tbody>' +
           list.map(function(s) {
             return '<tr class="click" data-card="' + e(s.fullId) + '" tabindex="0"><td class="mono">' + e(s.id) + '</td><td>' + e(s.category) + '</td><td class="r num">' + score(s.phs3) + '</td>' +
-              '<td>' + wentWrong(s) + '</td><td>' + e(s.real) + '</td><td>' + e(s.trend || '—') + '</td><td>' + e((TILES[s.tile] || TILES.coach).name) + '</td><td>' + spark(s) + '</td></tr>';
+              '<td>' + wentWrong(s) + '</td><td>' + e(s.real) + '</td><td>' + e(s.trend || NA) + '</td><td>' + e((TILES[s.tile] || TILES.coach).name) + '</td><td>' + spark(s) + '</td></tr>';
           }).join('') + '</tbody></table></div>' +
           (M.callList.length > 12 ? '<p><button type="button" class="btn btn-text" id="callAll">' + (S.callAll ? 'Show top 12' : 'Show all ' + M.callList.length) + '</button></p>' : '') :
-          '<p class="muted">Nobody to call for this filter.</p>') +
+          '<p class="na-block">Data not available: nobody needs a call for this month and filter.</p>') +
         '<p class="fine">Red dot = sudden drop alert.</p></section>');
     $('#focusSel') && $('#focusSel').addEventListener('change', function() { S.focus = this.value; UI.renderView(); });
     var ca = $('#callAll'); if (ca) ca.addEventListener('click', function() { S.callAll = !S.callAll; UI.renderView(); });
     $$('tr[data-card]', v).forEach(function(r) { r.addEventListener('keydown', function(ev) { if (ev.key === 'Enter') openCard(r.dataset.card); }); });
     bindCards(v);
-    if (M.courier.length) UI.lineChart($('#courierChart'), M.courier, { h: 220, axis: true, label: 'Late packing vs courier late delivery by month',
+    UI.lineChart($('#courierChart'), M.courier, { h: 220, axis: true, label: 'Late packing vs courier late delivery by month',
       series: [{ key: 'seller', color: '--chart-1', w: 2.2 }, { key: 'courier', color: '--chart-2', dash: true, w: 1.8 }], target: 18, mark: P.month,
       tip: function(p) { return D.labelMonth(p.m) + ' · late packing ' + pct(p.seller) + ' · courier late ' + pct(p.courier); } });
   }
@@ -227,7 +228,7 @@ window.PSPA_PERSONAS = function(UI) {
   }
   function spark(s) {
     var h = s.history.slice(-6).filter(function(x) { return x.v != null; });
-    if (h.length < 2) return '<span class="dim">—</span>';
+    if (h.length < 2) return '<span class="dim">' + NA + '</span>';
     var W = 84, H = 22, lo = Math.min.apply(null, h.map(function(x) { return x.v; }).concat([50])) - 2, hi = Math.max.apply(null, h.map(function(x) { return x.v; }).concat([50])) + 2;
     var X = function(i) { return 2 + i * (W - 6) / (h.length - 1); }, Y = function(val) { return H - 2 - (val - lo) / (hi - lo) * (H - 4); };
     var last = h[h.length - 1];
@@ -243,13 +244,13 @@ window.PSPA_PERSONAS = function(UI) {
     v.insertAdjacentHTML('beforeend',
       '<section class="kpis reveal" style="--i:2" aria-label="Key metrics">' +
         kpi('Sales with weak vendors', money(R.weakSales, true), R.weakN + ' Replace / Review sellers · 3-mo sales') +
-        kpi('Costly or slow vendors', P.hasOps ? String(R.costly.length) + '<span class="of"> of ' + R.opsN + '</span>' : '—', P.hasOps ? 'Freight 50%+ over fair, or slow to ship' : D.labelMonth(P.opsMonth) + ' only') +
+        kpi('Costly or slow vendors', P.hasOps ? String(R.costly.length) + '<span class="of"> of ' + R.opsN + '</span>' : NA, P.hasOps ? 'Freight 50%+ over fair, or slow to ship' : D.labelMonth(P.opsMonth) + ' only') +
         kpi('Sales tied to top 10% vendors', pct(R.top10Share, 0), R.topN + ' sellers · exposure if they leave') +
-        kpi('Avg. shipping cost index', R.avgFreight == null ? '—' : R.avgFreight.toFixed(2) + '×', R.avgFreight == null ? D.labelMonth(P.opsMonth) + ' only' : '1.00× = fair freight for weight & distance') +
+        kpi('Avg. shipping cost index', R.avgFreight == null ? NA : R.avgFreight.toFixed(2) + '×', R.avgFreight == null ? D.labelMonth(P.opsMonth) + ' only' : '1.00× = fair freight for weight & distance') +
       '</section>' +
       '<section class="section split reveal" style="--i:3">' +
         '<div><div class="section-h"><div><div class="label">Deal vs reliability</div><h2>Who gives us the best deal and reliability?</h2></div></div>' +
-          (R.quad.length ? '<div class="chart" id="quadChart"></div><p class="fine">Each dot is a seller (size = sales). Lines = average cost and on-time %' + (S.category ? ' for ' + e(S.category) : '') + '. Extreme values sit on the edge. Click a dot for its summary.</p>' : opsNote(P)) + '</div>' +
+          '<div class="chart" id="quadChart"></div>' + (R.quad.length ? '<p class="fine">Each dot is a seller (size = sales). Lines = average cost and on-time %' + (S.category ? ' for ' + e(S.category) : '') + '. Extreme values sit on the edge. Click a dot for its summary.</p>' : '') + '</div>' +
         '<div><div class="section-h"><div><div class="label">Concentration</div><h2>Which categories need backup vendors first?</h2></div>' +
           '<div class="legend"><span><i class="sq" style="background:var(--good)"></i>Healthy</span><span><i class="sq" style="background:var(--warn)"></i>Coach</span><span><i class="sq" style="background:var(--accent)"></i>Breaking a rule</span></div></div>' +
           '<div class="mix">' + R.catMix.map(function(c) {
@@ -273,8 +274,8 @@ window.PSPA_PERSONAS = function(UI) {
         return '<tr><td><button type="button" class="linkid" data-card="' + e(s.fullId) + '">' + e(s.id) + '</button></td><td>' + e(s.category) + '</td><td class="r num" style="color:var(--bad)">' + score(s.phs3) + '</td><td class="r num">' + money(s.gmv3, true) + '</td>' +
           '<td class="muted">' + e(s.flags[0] ? s.flags[0].label : s.mainIssue) + '</td><td>' +
           (p.backups.length ? p.backups.map(function(b) { return '<button type="button" class="linkid" data-card="' + e(b.fullId) + '">' + e(b.id) + '</button> <span class="num' + (p.ready ? '" style="color:var(--good)"' : ' dim"') + '>' + score(b.phs3) + '</span>'; }).join(' · ') +
-            (p.ready ? '' : ' <span class="dim">(closest; no 75+ yet)</span>') : '<span class="dim">No passing seller in this category</span>') + '</td></tr>';
-      }).join('') || '<tr><td colspan="6" class="muted">No weak vendors match.</td></tr>';
+            (p.ready ? '' : ' <span class="dim">(closest; no 75+ yet)</span>') : '<span class="dim">Need more info: no passing seller in this category yet</span>') + '</td></tr>';
+      }).join('') || '<tr><td colspan="6" class="na-block">Data not available: no weak vendors match.</td></tr>';
       var more = rows.length > 12;
       $('#pairNote').innerHTML = rows.length + ' weak vendor' + (rows.length === 1 ? '' : 's') + (more ? ' · <button type="button" class="btn btn-text" id="pairAll">' + (S.pairAll ? 'Show top 12' : 'Show all') + '</button>' : '');
       var pa = $('#pairAll'); if (pa) pa.addEventListener('click', function() { S.pairAll = !S.pairAll; draw(); });
@@ -283,7 +284,7 @@ window.PSPA_PERSONAS = function(UI) {
     draw();
     $('#pairQ').addEventListener('input', function() { S.pairQ = this.value.trim(); draw(); });
     UI.bindTips(v);
-    if (R.quad.length) quadChart($('#quadChart'), R);
+    if (R.quad.length) quadChart($('#quadChart'), R); else UI.emptyChart($('#quadChart'), 300, 'Data not available for ' + D.labelMonth(P.month) + ': shipping cost and on-time rates exist for ' + D.labelMonth(P.opsMonth) + ' only.');
   }
 
   /* ------------------------------------------------------- shared views -- */
@@ -318,6 +319,7 @@ window.PSPA_PERSONAS = function(UI) {
   /* ------------------------------------------------------------- charts -- */
   function stackChart(node, pts, o) {
     if (!node) return;
+    if (!pts.some(function(p) { return p.share != null; })) { UI.emptyChart(node, 236, 'Data not available for this filter.'); return; }
     var W = Math.max(320, node.clientWidth || 600), H = 236, Pd = { l: 34, r: 6, t: 18, b: 26 };
     var bw = (W - Pd.l - Pd.r) / pts.length, y = function(v) { return H - Pd.b - v / 100 * (H - Pd.t - Pd.b); };
     var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Healthy vs at-risk share of sales by month">';
@@ -338,7 +340,7 @@ window.PSPA_PERSONAS = function(UI) {
   }
   function waterfall(node, wf) {
     if (!node) return;
-    if (!wf) { node.innerHTML = '<p class="muted">No sales for this filter.</p>'; return; }
+    if (!wf) { UI.emptyChart(node, 230, 'Data not available for this month and filter.'); return; }
     var W = Math.max(320, node.clientWidth || 480), H = 230, Pd = { l: 34, r: 6, t: 22, b: 40 };
     var lo = Math.max(0, Math.floor((wf.now - 8) / 10) * 10), hi = 100;
     var y = function(v) { return H - Pd.b - (v - lo) / (hi - lo) * (H - Pd.t - Pd.b); };

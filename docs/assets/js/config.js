@@ -47,27 +47,24 @@ window.PSPA_CONFIG = {
   // Healthy sales share = % of sales from sellers that meet all 3-month standards.
   NORTH_STAR_TARGET: 85,            // percent
 
-  /* -------------------------------------------------------- sign-in ------- */
-  // Demo access only: any well-formed email opens the dashboard. To limit it to
-  // your company, list domains, e.g. ['google.com']. This is NOT security --
-  // everything on a public GitHub Pages site can be read by anyone.
-  ALLOWED_EMAIL_DOMAINS: [],
-
-  /* -------------------------------------------------------- consult form --- */
-  // Where "Consult us" requests go. Pick ONE:
-  //  - CONSULT_FORM_ENDPOINT: a form service URL that accepts JSON POST
-  //    (e.g. a Formspree / Google Apps Script / n8n webhook URL).
-  //  - CONSULT_EMAIL: opens the visitor's email app with the form filled in.
-  // If both are empty, the form says it is not connected yet and sends nothing.
-  CONSULT_FORM_ENDPOINT: '',
-  CONSULT_EMAIL: '',
-  // Feedback form (sidebar → Feedback). Falls back to the consult settings.
-  FEEDBACK_ENDPOINT: '',
-  FEEDBACK_EMAIL: '',
+  /* -------------------------------------------------------- backend ------- */
+  // Your private PSPA backend on Google Cloud Run (folder backend/ in the repo).
+  // The GitHub Action fills this in automatically when it deploys, so you
+  // normally leave it empty here. It holds the Gemini key, the access list
+  // (Firestore), access requests + feedback, and answers the AI helper.
+  // The URL itself is not a secret: every call is checked by the backend.
+  // NEVER put an API key or project ID in this file.
+  BACKEND_URL: '',
+  // Optional "Sign in with Google" client ID (set it as the GOOGLE_CLIENT_ID
+  // GitHub variable instead of editing this line).
+  GOOGLE_CLIENT_ID: '',
+  // true = dashboard data is fetched from the backend after sign-in.
+  DATA_VIA_BACKEND: false,
+  // true = old demo behaviour (no backend, any email). Keep false.
+  DEMO_MODE: false,
 
   /* ------------------------------------------------------------- AI ------- */
-  // The "Ask AI" button only explains that AI answers are coming. See agent/.
-  AI_ENDPOINT: '',
+  AI_NAME: 'Stella',
 
   /* ------------------------------------------------------- landing page --- */
   // Scroll-driven story shown before sign-in (#/ and #/welcome).
@@ -82,7 +79,13 @@ window.PSPA_CONFIG = {
     OUTRO_TITLE: 'Today, it can be measured.',
     CTA_TITLE: 'Know which partners to protect, grow or fix.',
     CTA_LEDE: 'PSPA gives every seller one health score, compares it with its category and warns you a month ahead.',
-    FACTS: [['158', 'sellers scored, Aug 2018'], ['84%', 'of sales from healthy sellers'], ['86% vs 47%', 'top vs bottom sellers still healthy a year later']],
+    // Four short blocks under the final call to action.
+    ABOUT: [
+      { h: 'What we do', p: 'We score every marketplace seller every month, flag who is slipping before customers feel it, and tell each team what to do next: protect, grow, coach or replace.' },
+      { h: 'Who we are', p: 'PSPA (Partner Synergy & Performance Analytics) is a small analytics team turning order, delivery and review data into decisions for executives, partner managers and procurement.' },
+      { h: 'Our objective', p: 'Keep more of every rupee of sales with sellers customers can trust, and treat sellers fairly by separating their mistakes from courier delays.' },
+      { h: 'What is the health score?', p: 'A 0–100 Partner Health Score that compares a seller with others in its category on customer experience, reliability, speed, price and consistency. 50+ is healthy, 75+ is top tier.' }
+    ],
     ERAS: [
       { src: 'assets/img/eras/01-stone-age.jpg', era: 'c. 10,000 BCE', title: 'Barter: flint for furs' },
       { src: 'assets/img/eras/02-mesopotamia.jpg', era: 'c. 3000 BCE', title: 'Mesopotamia: the first ledgers in clay' },

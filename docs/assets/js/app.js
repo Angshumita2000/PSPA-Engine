@@ -13,24 +13,33 @@
     get: function(k, d) { try { var v = localStorage.getItem('pspa_' + k); return v == null ? d : v; } catch (x) { return d; } },
     set: function(k, v) { try { if (v == null) localStorage.removeItem('pspa_' + k); else localStorage.setItem('pspa_' + k, v); } catch (x) {} }
   };
+  var API = window.PSPA_API;
+  var NA = 'Data not available';
+  var who = CFG.DEMO_MODE ? null : API.info();
   var S = {
-    user: store.get('user', ''),
+    user: CFG.DEMO_MODE ? store.get('user', '') : (who ? who.email : ''),
+    role: CFG.DEMO_MODE ? 'exec' : (who ? who.role : ''),
+    name: who ? who.name : '',
     currency: store.get('currency', CFG.CURRENCY_DEFAULT || 'INR'),
     month: '', category: '', actFilter: 'all',
     persona: store.get('persona', CFG.PERSONA_DEFAULT || 'exec'),
     focus: '', tile: '', weightsOpen: false, callAll: false, pairQ: ''
   };
+  /** Executives are admins (all tabs + Users). Partner and procurement see only their own view. */
+  function isAdmin() { return S.role === 'exec'; }
+  function lockPersona() { if (S.role && !isAdmin()) S.persona = S.role; }
+  lockPersona();
 
   /* ------------------------------------------------------------- helpers -- */
   function e(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
-  function pct(v, d) { return v == null || isNaN(v) ? '—' : v.toFixed(d == null ? 1 : d) + '%'; }
+  function pct(v, d) { return v == null || isNaN(v) ? NA : v.toFixed(d == null ? 1 : d) + '%'; }
   function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function() { t.remove(); }, 2600); }
 
   /** Money: source values are R$; shown in ₹ (Indian grouping, lakh/crore) or $. */
   function money(brl, compact) {
-    if (brl == null || isNaN(brl)) return '—';
+    if (brl == null || isNaN(brl)) return NA;
     var inr = brl * CFG.INR_PER_BRL;
     if (S.currency === 'USD') {
       var usd = inr / CFG.INR_PER_USD;
@@ -90,60 +99,92 @@
   function stopSplash() { clearInterval(splash.timer); splash.el = null; }
 
   /* ----------------------------------------------------------- sign in ---- */
+  // Only people on the allow-list (or approved in UserRequests) get in. The
+  // check happens in the private backend; the browser never sees the list.
+  var AUTH_MSG = {
+    not_listed: 'This email isn’t on the access list yet. Use “New user” to request access.',
+    pending: 'Your request is waiting for approval. You can sign in once an admin approves it.',
+    blocked: 'This account doesn’t have access. Please contact the PSPA team.',
+    bad_email: 'Enter a valid email address.',
+    google_required: 'Please use the “Sign in with Google” button.',
+    bad_token: 'Google sign-in could not be verified. Please try again.',
+    network: 'Couldn’t reach the sign-in service. Check your connection and try again.',
+    rate_limited: 'Too many attempts. Please wait a few minutes.',
+    domain_not_allowed: 'Please use your work email address.',
+    not_configured: 'Sign-in isn’t switched on yet. The site owner needs to deploy the backend (backend/SETUP.md).'
+  };
   function viewSignIn() {
     ensureSplash();
     document.title = 'PSPA · Sign in';
+    var google = !!CFG.GOOGLE_CLIENT_ID && !CFG.DEMO_MODE;
+    var off = !CFG.DEMO_MODE && !API.configured();
     $('#splashMid').innerHTML = '<div class="panel" role="dialog" aria-labelledby="siTitle">' +
       '<div class="label">Partner Synergy &amp; Performance Analytics</div>' +
       '<h1 id="siTitle">Know which partners to protect, grow or fix.</h1>' +
       '<p class="lede">One health score per seller, checked against its category, with a warning a month ahead.</p>' +
       '<div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-t="existing" id="tabExisting">Existing user</button><button role="tab" aria-selected="false" data-t="new" id="tabNew">New user</button></div>' +
-      '<form id="signinForm" class="stack" novalidate><label class="field"><span>Work email</span><input class="input" type="email" id="email" autocomplete="email" placeholder="name@company.com" required value="' + e(S.user) + '"></label>' +
-        '<div class="field"><span>I am a…</span><div class="seg seg-full seg-3" role="radiogroup" aria-label="Your role">' + [['exec', 'Executive'], ['partner', 'Partner manager'], ['procurement', 'Procurement']].map(function(p) {
-          return '<button type="button" role="radio" data-role="' + p[0] + '" aria-checked="' + (S.persona === p[0]) + '" aria-pressed="' + (S.persona === p[0]) + '">' + p[1] + '</button>'; }).join('') + '</div>' +
-          '<span class="fine">Your dashboard is curated for this role. You can switch later.</span></div>' +
-        '<div class="error" id="emailErr" role="alert"></div><button class="btn btn-primary" type="submit" id="continueBtn">Continue to dashboard →</button></form>' +
-      '<div id="newPane" class="stack hidden"><p class="muted" style="margin:0">New here? Tell us what you want to understand about your sellers and we will set up your dashboard.</p>' +
-        '<a class="btn btn-primary" href="#/consult" id="consultBtn">Consult us →</a></div>' +
-      '<p class="fine" style="margin:20px 0 0">Demo access. This site is public, so please don’t enter sensitive information. <a href="#/welcome">← The story</a></p></div>';
+      '<div id="existingPane" class="stack">' +
+        (google ? '<div id="gBtn" class="gbtn"></div><p class="fine" style="margin:0">Use the Google account that is on the access list.</p>' :
+          '<form id="signinForm" class="stack" novalidate><label class="field"><span>Work email</span><input class="input" type="email" id="email" autocomplete="email" placeholder="name@company.com" required></label>' +
+          '<button class="btn btn-primary" type="submit" id="continueBtn"' + (off ? ' disabled' : '') + '>Continue to dashboard →</button></form>') +
+        '<div class="error" id="emailErr" role="alert">' + (off ? e(AUTH_MSG.not_configured) : '') + '</div></div>' +
+      '<div id="newPane" class="stack hidden"><p class="muted" style="margin:0">New here? Request access for your role. Once an admin approves you, sign in with the same email.</p>' +
+        '<a class="btn btn-primary" href="#/consult" id="consultBtn">Request access →</a></div>' +
+      '<p class="fine" style="margin:20px 0 0">Access is limited to approved users. <a href="#/welcome">← The story</a></p></div>';
     $$('.tabs button').forEach(function(b) {
       b.addEventListener('click', function() {
         $$('.tabs button').forEach(function(x) { x.setAttribute('aria-selected', x === b); });
-        $('#signinForm').classList.toggle('hidden', b.dataset.t !== 'existing');
+        $('#existingPane').classList.toggle('hidden', b.dataset.t !== 'existing');
         $('#newPane').classList.toggle('hidden', b.dataset.t !== 'new');
       });
     });
-    $$('[data-role]').forEach(function(b) {
-      b.addEventListener('click', function() {
-        S.persona = b.dataset.role; store.set('persona', S.persona);
-        $$('[data-role]').forEach(function(x) { var on = x === b; x.setAttribute('aria-checked', on); x.setAttribute('aria-pressed', on); });
-      });
-    });
-    $('#signinForm').addEventListener('submit', function(ev) {
+    var form = $('#signinForm');
+    if (form) form.addEventListener('submit', async function(ev) {
       ev.preventDefault();
-      var em = $('#email').value.trim().toLowerCase(), err = '';
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) err = 'Enter a valid email address.';
-      else if ((CFG.ALLOWED_EMAIL_DOMAINS || []).length && CFG.ALLOWED_EMAIL_DOMAINS.indexOf(em.split('@')[1]) < 0) err = 'This email domain does not have access yet. Use “New user” to contact us.';
-      $('#emailErr').textContent = err; $('#email').classList.toggle('invalid', !!err);
-      if (err) return;
-      S.user = em; store.set('user', em);
-      location.hash = '#/dashboard';
+      var em = $('#email').value.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { showAuthErr('bad_email'); return; }
+      if (CFG.DEMO_MODE) { handleAuth({ ok: true, demo: true, user: { email: em, role: 'exec', name: '' } }); return; }
+      var btn = $('#continueBtn'); btn.disabled = true; btn.textContent = 'Checking access…';
+      var res = await API.api('auth', { email: em });
+      btn.disabled = false; btn.textContent = 'Continue to dashboard →';
+      handleAuth(res);
+    });
+    if (google) loadGoogle(function() {
+      google.accounts.id.initialize({ client_id: CFG.GOOGLE_CLIENT_ID, callback: async function(r) {
+        showAuthErr(null, 'Checking access…');
+        handleAuth(await API.api('auth', { idToken: r.credential }));
+      } });
+      google.accounts.id.renderButton($('#gBtn'), { theme: theme() === 'dark' ? 'filled_black' : 'outline', size: 'large', text: 'signin_with', width: 320 });
     });
     setTimeout(function() { var i = $('#email'); if (i && window.innerWidth > 720) i.focus(); }, 300);
   }
+  function loadGoogle(cb) {
+    if (window.google && window.google.accounts) { cb(); return; }
+    var s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = cb;
+    s.onerror = function() { showAuthErr('network'); }; document.head.appendChild(s);
+  }
+  function showAuthErr(code, text) { var el = $('#emailErr'); if (el) el.textContent = text || (code ? (AUTH_MSG[code] || 'Sign-in failed. Please try again.') : ''); var i = $('#email'); if (i) i.classList.toggle('invalid', !!code); }
+  function handleAuth(res) {
+    if (!res || !res.ok) { showAuthErr((res && (res.reason || res.error)) || 'network'); return; }
+    if (res.session) API.setSession(res.session);
+    S.user = res.user.email; S.role = res.user.role; S.name = res.user.name || '';
+    if (CFG.DEMO_MODE) store.set('user', S.user);
+    S.persona = isAdmin() ? (store.get('persona', 'exec')) : S.role; lockPersona(); store.set('persona', S.persona);
+    location.hash = '#/overview';
+  }
 
-  /* ------------------------------------------------------------ consult --- */
+  /* ------------------------------------------------- request access ------- */
   function viewConsult() {
     ensureSplash();
-    document.title = 'PSPA · Consult us';
+    document.title = 'PSPA · Request access';
     $('#splashMid').innerHTML = '<div class="panel wide" role="dialog" aria-labelledby="cTitle">' +
-      '<div class="label">New user</div><h1 id="cTitle">Consult us</h1>' +
-      '<p class="lede">Tell us a little about your marketplace. We will reply with a walkthrough and set up your access.</p>' +
+      '<div class="label">New user</div><h1 id="cTitle">Request access</h1>' +
+      '<p class="lede">Tell us who you are and which view you need. You get the view for the role you pick; Executive / VP is the admin view.</p>' +
       '<form id="consultForm" class="stack" novalidate>' +
-        '<div class="grid2"><label class="field"><span>Full name</span><input class="input" name="name" required autocomplete="name"></label>' +
-        '<label class="field"><span>Work email</span><input class="input" name="email" type="email" required autocomplete="email"></label></div>' +
-        '<div class="grid2"><label class="field"><span>Company</span><input class="input" name="company" required autocomplete="organization"></label>' +
-        '<label class="field"><span>Your role</span><select class="input" name="role"><option>Executive / VP</option><option>Partner or vendor manager</option><option>Procurement</option><option>Analyst</option><option>Other</option></select></label></div>' +
+        '<div class="grid2"><label class="field"><span>Full name</span><input class="input" name="name" required autocomplete="name" maxlength="120"></label>' +
+        '<label class="field"><span>Work email</span><input class="input" name="email" type="email" required autocomplete="email" maxlength="160"></label></div>' +
+        '<div class="grid2"><label class="field"><span>Company</span><input class="input" name="company" required autocomplete="organization" maxlength="160"></label>' +
+        '<label class="field"><span>Your role</span><select class="input" name="role"><option value="exec">Executive / VP</option><option value="partner" selected>Partner or vendor manager</option><option value="procurement">Procurement lead</option></select></label></div>' +
         '<label class="field"><span>What do you most want to know?</span><select class="input" name="interest"><option>Which sellers put revenue at risk</option><option>Why sellers fail standards</option><option>Category performance</option><option>Early warning for next month</option><option>Something else</option></select></label>' +
         '<label class="field"><span>Anything else (optional)</span><textarea class="input" name="message" maxlength="1000"></textarea></label>' +
         '<div class="error" id="consultErr" role="alert"></div>' +
@@ -153,6 +194,7 @@
       ev.preventDefault();
       var f = ev.target, data = {};
       ['name', 'email', 'company', 'role', 'interest', 'message'].forEach(function(k) { data[k] = (f[k].value || '').trim(); });
+      data.email = data.email.toLowerCase();
       var bad = [];
       ['name', 'company'].forEach(function(k) { if (!data[k]) bad.push(k); });
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) bad.push('email');
@@ -160,30 +202,19 @@
       if (bad.length) { $('#consultErr').textContent = 'Please fill in your name, a valid work email and your company.'; return; }
       $('#consultErr').textContent = '';
       var btn = $('#sendConsult'); btn.disabled = true; btn.textContent = 'Sending…';
-      var result = await sendConsult(data);
-      consultDone(result, data);
+      var res = await API.api('request', data);
+      if (res.ok && res.session) { handleAuth(res); return; }   // auto-approved: straight into the dashboard
+      if (!res.ok && res.reason === 'domain_not_allowed') { btn.disabled = false; btn.textContent = 'Send request'; $('#consultErr').textContent = AUTH_MSG.domain_not_allowed; return; }
+      consultDone(res.ok ? (res.status === 'Approved' ? 'approved' : 'sent') : (res.error === 'not_configured' ? 'unconfigured' : 'failed'), data);
     });
   }
-  async function sendConsult(data) {
-    if (CFG.CONSULT_FORM_ENDPOINT) {
-      try {
-        var r = await fetch(CFG.CONSULT_FORM_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(data) });
-        return r.ok ? 'sent' : 'failed';
-      } catch (x) { return 'failed'; }
-    }
-    if (CFG.CONSULT_EMAIL) {
-      var body = Object.keys(data).map(function(k) { return k + ': ' + data[k]; }).join('\n');
-      location.href = 'mailto:' + encodeURIComponent(CFG.CONSULT_EMAIL) + '?subject=' + encodeURIComponent('PSPA consultation request — ' + data.company) + '&body=' + encodeURIComponent(body);
-      return 'mail';
-    }
-    return 'unconfigured';
-  }
   function consultDone(result, data) {
+    var first = e(data.name.split(' ')[0]);
     var msg = {
-      sent: ['Thank you, ' + e(data.name.split(' ')[0]) + '.', 'Your request has been sent. We will reply to ' + e(data.email) + ' shortly.'],
-      mail: ['Almost done.', 'Your email app opened with the request filled in. Press send there to reach us.'],
+      sent: ['Thank you, ' + first + '.', 'Your request is in and waiting for an admin. Once approved you can sign in with ' + e(data.email) + '.'],
+      approved: ['You already have access.', 'Sign in with ' + e(data.email) + '.'],
       failed: ['That didn’t go through.', 'The request could not be sent right now. Please try again in a minute.'],
-      unconfigured: ['Thanks, ' + e(data.name.split(' ')[0]) + '.', 'This demo site isn’t connected to an inbox yet, so nothing was sent. The site owner can connect one in assets/js/config.js (CONSULT_FORM_ENDPOINT or CONSULT_EMAIL).']
+      unconfigured: ['Thanks, ' + first + '.', 'Requests aren’t switched on yet, so nothing was sent. The site owner needs to deploy the backend (backend/SETUP.md).']
     }[result];
     $('#splashMid').innerHTML = '<div class="panel" role="status"><div class="done-mark">' + (result === 'failed' ? '×' : '✓') + '</div><h1>' + msg[0] + '</h1><p class="lede">' + msg[1] + '</p>' +
       '<div class="row">' + (result === 'failed' ? '<a class="btn btn-primary" href="#/consult">Try again</a>' : '') + '<a class="btn" href="#/signin">Back to sign in</a></div></div>';
@@ -196,11 +227,14 @@
     Account · Consult us · Feedback. A vendor picked in the sidebar turns the
     Overview scorecards into that seller's scorecard.
   */
-  var TABS = [
+  var ALL_TABS = [
     { id: 'overview', label: 'Overview', emo: '📊' },
-    { id: 'sellers', label: 'Seller health', emo: '🩺' },
-    { id: 'categories', label: 'Categories', emo: '🗂️' }
+    { id: 'sellers', label: 'Seller health', emo: '🩺', admin: true },
+    { id: 'categories', label: 'Categories', emo: '🗂️', admin: true },
+    { id: 'users', label: 'Users & access', emo: '🔐', admin: true }
   ];
+  function tabsFor() { return ALL_TABS.filter(function(t) { return isAdmin() || !t.admin; }); }
+  function canOpen(view) { return isAdmin() || ['overview', 'account', 'consult', 'feedback'].indexOf(view) >= 0; }
   var LINKS = [
     { id: 'account', label: 'Account', emo: '👤' },
     { id: 'consult', label: 'Consult us', emo: '💬' },
@@ -213,6 +247,8 @@
 
   async function viewApp(view) {
     if (!S.user) { location.hash = '#/signin'; return; }
+    if (!canOpen(view)) { location.hash = '#/overview'; return; }
+    if (!isAdmin()) S.vendor = '';
     stopSplash();
     S.view = view;
     if (!document.querySelector('.shell')) {
@@ -244,19 +280,20 @@
     var filtered = S.category || S.vendor || S.status !== 'all' || S.month !== D.latest();
     sb.innerHTML =
       '<div class="sb-brand">PSPA<small>Partner health</small></div>' +
-      '<nav class="sb-nav" aria-label="Tabs">' + TABS.map(function(t) {
+      '<nav class="sb-nav" aria-label="Tabs">' + tabsFor().map(function(t) {
         return '<a href="#/' + t.id + '" class="sb-link' + (S.view === t.id ? ' on' : '') + '"' + (S.view === t.id ? ' aria-current="page"' : '') + '><span class="emo" aria-hidden="true">' + t.emo + '</span>' + t.label + '</a>';
       }).join('') + '</nav>' +
-      '<div class="sb-sec"><div class="label">View as</div>' +
-        '<select class="input" id="fPersona" aria-label="View as">' + PV.PERSONAS.map(function(p) { return '<option value="' + p.id + '"' + (S.persona === p.id ? ' selected' : '') + '>' + e(p.label) + '</option>'; }).join('') + '</select></div>' +
+      (isAdmin() ? '<div class="sb-sec"><div class="label">View as</div>' +
+        '<select class="input" id="fPersona" aria-label="View as">' + PV.PERSONAS.map(function(p) { return '<option value="' + p.id + '"' + (S.persona === p.id ? ' selected' : '') + '>' + e(p.label) + '</option>'; }).join('') + '</select></div>' :
+        '<div class="sb-sec"><div class="label">Your view</div><div class="sb-role">' + e((PV.PERSONAS.filter(function(p) { return p.id === S.persona; })[0] || {}).label || '') + '</div></div>') +
       '<div class="sb-sec"><div class="label">Filters</div>' +
         '<label class="field"><span>Month</span><select class="input" id="fMonth">' + D.months().slice().reverse().map(function(m) { return '<option value="' + m + '"' + (m === S.month ? ' selected' : '') + '>' + D.labelMonth(m) + (m === D.latest() ? ' (latest)' : '') + '</option>'; }).join('') + '</select></label>' +
         '<label class="field"><span>Category</span><select class="input" id="fCat"><option value="">All categories</option>' + D.categories().map(function(x) { return '<option' + (x === S.category ? ' selected' : '') + '>' + e(x) + '</option>'; }).join('') + '</select></label>' +
-        '<label class="field"><span>Vendor (seller)</span><div class="vend"><input class="input" id="fVendor" list="vendorList" placeholder="Search seller ID…" autocomplete="off" value="' + (vend ? e(vend.id) : '') + '">' +
+        (isAdmin() ? '<label class="field"><span>Vendor (seller)</span><div class="vend"><input class="input" id="fVendor" list="vendorList" placeholder="Search seller ID…" autocomplete="off" value="' + (vend ? e(vend.id) : '') + '">' +
           (vend ? '<button class="vend-x" id="vendClear" type="button" aria-label="Clear vendor">×</button>' : '') + '</div>' +
           '<datalist id="vendorList">' + idx.filter(function(x) { return !S.category || x.category === S.category; }).map(function(x) { return '<option value="' + x.id + '">' + e(x.category) + '</option>'; }).join('') + '</datalist></label>' +
         '<div class="field"><span>Status</span><div class="seg seg-full" role="group" aria-label="Status">' +
-          [['all', 'All'], ['red', 'Breach'], ['amber', 'At risk'], ['green', 'Healthy']].map(function(o) { return '<button type="button" data-status="' + o[0] + '" aria-pressed="' + (S.status === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div></div>' +
+          [['all', 'All'], ['red', 'Breach'], ['amber', 'At risk'], ['green', 'Healthy']].map(function(o) { return '<button type="button" data-status="' + o[0] + '" aria-pressed="' + (S.status === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div></div>' : '') +
         (filtered ? '<button class="btn-text btn" id="fReset" type="button">Reset filters</button>' : '') +
       '</div>' +
       '<div class="sb-sec"><div class="label">Display</div>' +
@@ -264,17 +301,17 @@
         '<button class="icon-btn" id="themeBtn" type="button"><span class="emo" aria-hidden="true">' + (theme() === 'dark' ? '☀️' : '🌙') + '</span>' + (theme() === 'dark' ? 'Light' : 'Dark') + '</button></div></div>' +
       '<nav class="sb-sec sb-links" aria-label="Account and support">' + LINKS.map(function(t) {
         return '<a href="#/' + t.id + '" class="sb-link' + (S.view === t.id ? ' on' : '') + '"><span class="emo" aria-hidden="true">' + t.emo + '</span>' + t.label + '</a>';
-      }).join('') + '<a href="#/welcome" class="sb-link"><span class="emo" aria-hidden="true">🏛️</span>The story</a><button class="sb-link" id="askBtn" type="button"><span class="emo" aria-hidden="true">✨</span>Ask AI <span class="dim" style="font-size:12px">· soon</span></button></nav>' +
-      '<div class="sb-user"><span class="dim">Signed in as</span><br>' + e(S.user) + '<br><button class="btn-text btn" id="sbSignOut" type="button">Sign out</button></div>';
+      }).join('') + '<a href="#/welcome" class="sb-link"><span class="emo" aria-hidden="true">🏛️</span>The story</a><button class="sb-link" id="askBtn" type="button"><span class="emo" aria-hidden="true">✨</span>Ask ' + e(CFG.AI_NAME || 'Stella') + '</button></nav>' +
+      '<div class="sb-user"><span class="dim">Signed in as</span><br>' + e(S.user) + '<br><span class="dim">' + e(roleLabel()) + '</span><br><button class="btn-text btn" id="sbSignOut" type="button">Sign out</button></div>';
 
     $('#fMonth').addEventListener('change', function() { S.month = this.value; rerender(); });
-    $('#fPersona').addEventListener('change', function() { setPersona(this.value); });
+    var fp = $('#fPersona'); if (fp) fp.addEventListener('change', function() { setPersona(this.value); });
     $('#fCat').addEventListener('change', function() {
       S.category = this.value;
       if (S.vendor && vend && S.category && vend.category !== S.category) S.vendor = '';
       rerender();
     });
-    var vin = $('#fVendor');
+    var vin = $('#fVendor') || document.createElement('input');
     var pick = function() {
       var q = vin.value.trim().toLowerCase(); if (!q) { if (S.vendor) { S.vendor = ''; rerender(); } return; }
       var hit = idx.filter(function(x) { return x.fullId.toLowerCase().indexOf(q) === 0; });
@@ -288,7 +325,7 @@
     var rs = $('#fReset'); if (rs) rs.addEventListener('click', function() { S.category = ''; S.vendor = ''; S.status = 'all'; S.month = D.latest(); rerender(); });
     $$('[data-cur]', sb).forEach(function(b) { b.addEventListener('click', function() { S.currency = b.dataset.cur; store.set('currency', S.currency); rerender(); }); });
     $('#themeBtn').addEventListener('click', function() { setTheme(theme() === 'dark' ? 'light' : 'dark'); rerender(); });
-    $('#askBtn').addEventListener('click', openAsk);
+    $('#askBtn').addEventListener('click', function() { closeSidebar(); if (window.PSPA_AGENT) window.PSPA_AGENT.open(); });
     $('#sbSignOut').addEventListener('click', signOut);
     $$('.sb-link[href]', sb).forEach(function(a) { a.addEventListener('click', closeSidebar); });
     var rn = $('#rateNote'); if (rn) rn.textContent = 'Money converted from R$: 1 R$ = ₹' + CFG.INR_PER_BRL.toFixed(2) + ' · $1 = ₹' + CFG.INR_PER_USD.toFixed(2) + ' (' + CFG.RATES_NOTE + ')';
@@ -296,6 +333,7 @@
 
   /** Select a vendor everywhere: sidebar shows it, Overview becomes its scorecard. */
   function selectVendor(fullId) {
+    if (!isAdmin()) { PV.openCard(fullId); return; }
     S.vendor = fullId;
     var info = D.sellerIndex().filter(function(x) { return x.fullId === fullId; })[0];
     if (info && S.category && info.category !== S.category) S.category = info.category;
@@ -306,8 +344,9 @@
   function renderView() {
     var v = $('#view'); if (!v) return;
     ({ overview: S.vendor ? viewVendor : PV.render, sellers: viewSellers, categories: viewCategories,
-       account: viewAccount, consult: viewConsultIn, feedback: viewFeedback })[S.view](v);
-    document.title = 'PSPA · ' + ({ overview: 'Overview', sellers: 'Seller health', categories: 'Categories', account: 'Account', consult: 'Consult us', feedback: 'Feedback' })[S.view];
+       account: viewAccount, consult: viewConsultIn, feedback: viewFeedback, users: viewUsers })[S.view](v);
+    document.title = 'PSPA · ' + ({ overview: 'Overview', sellers: 'Seller health', categories: 'Categories', account: 'Account', consult: 'Consult us', feedback: 'Feedback', users: 'Users & access' })[S.view];
+    if (window.PSPA_AGENT) window.PSPA_AGENT.mount();
   }
   function filterChips() {
     var c = [D.labelMonth(S.month), S.category || 'All categories'];
@@ -332,7 +371,7 @@
       '</div><div class="chart" id="nsChart"></div></section>' +
       '<section class="kpis reveal" style="--i:2" aria-label="Key metrics">' +
         kpi('Sales at risk this month', money(c.atRisk, true), 'From sellers below standard') +
-        kpi('Expected at risk next month', snap.expected != null ? money(snap.expected, true) : '—', snap.expected != null ? 'Model forecast' : 'Latest month only') +
+        kpi('Expected at risk next month', snap.expected != null ? money(snap.expected, true) : NA, snap.expected != null ? 'Model forecast' : 'Latest month only') +
         kpi('Sellers meeting standards', pct(c.pass, 0), deltaText(p && p.pass != null ? c.pass - p.pass : null)) +
         kpi('Sellers below standard', String(c.confirmed + c.uncertain), c.confirmed + ' breach · ' + c.uncertain + ' at risk') +
       '</section>' +
@@ -376,7 +415,7 @@
     var vsCat = s.phs3 != null && sv.catAvg != null ? s.phs3 - sv.catAvg : null;
     var ins = [
       { tag: 'Next step', tone: s.status === 'green' ? 'good' : s.status === 'red' ? 'bad' : 'warn', title: s.action, body: s.mainIssue === 'No issue' ? 'Meets every standard this month. Protect and grow this partner.' : s.mainIssue + '.' + (s.playbook ? ' ' + s.playbook.replace(/^Focus:\s*/, 'Focus on ') + '.' : '') },
-      s.weakest != null ? { tag: 'Weakest area', tone: 'warn', title: s.dimNames[s.weakest] + ': ' + (s.dims[s.weakest] == null ? '—' : s.dims[s.weakest].toFixed(0)) + ' vs ' + (s.catDims[s.weakest] == null ? '—' : s.catDims[s.weakest].toFixed(0)) + ' for the category', body: 'The biggest gap against similar sellers. Improving this lifts the health score fastest.' } : null,
+      s.weakest != null ? { tag: 'Weakest area', tone: 'warn', title: s.dimNames[s.weakest] + ': ' + (s.dims[s.weakest] == null ? NA : s.dims[s.weakest].toFixed(0)) + ' vs ' + (s.catDims[s.weakest] == null ? NA : s.catDims[s.weakest].toFixed(0)) + ' for the category', body: 'The biggest gap against similar sellers. Improving this lifts the health score fastest.' } : null,
       { tag: 'Trend', tone: d == null ? 'info' : d >= 0 ? 'good' : 'bad', title: d == null ? 'First scored month' : 'Score ' + (d >= 0 ? 'up ' : 'down ') + Math.abs(d).toFixed(1) + ' pts since ' + D.labelMonth(sv.prevMonth), body: sv.catAvg != null ? 'The category average this month is ' + sv.catAvg.toFixed(0) + '; the pass mark is 50.' : '' },
       { tag: 'Next month', tone: s.risk == null ? 'info' : s.risk >= 50 ? 'bad' : s.risk >= 30 ? 'warn' : 'good', title: s.risk == null ? 'Forecast only for the latest month' : s.risk.toFixed(0) + '% chance of a breach next month', body: s.expected != null ? 'About ' + '{money}' + ' of 3-month sales is at risk if it happens.' : 'Switch to ' + D.labelMonth(D.latest()) + ' to see the forecast.', money: s.expected }
     ].filter(Boolean);
@@ -385,21 +424,21 @@
         '<h1 class="mono-h">' + e(s.id) + ' <span class="status ' + s.status + '" style="font:500 15px var(--sans);vertical-align:middle">' + e(s.statusLabel) + '</span></h1>' +
         '<p>Scorecards below are for this seller only. <button class="btn-text btn" id="clearVendor" type="button">Back to all sellers</button></p></div></div>' +
       '<section class="north reveal" style="--i:1" aria-label="Seller health score"><div>' +
-        '<div class="label">Seller health score · 3 months</div><div class="big num">' + (s.phs3 == null ? '—' : s.phs3.toFixed(0)) + '<span class="of">/100</span></div>' +
+        '<div class="label">Seller health score · 3 months</div><div class="big num">' + (s.phs3 == null ? NA : s.phs3.toFixed(0)) + '<span class="of">/100</span></div>' +
         '<div>' + deltaPill(d, 'pts vs ' + (sv.prevMonth ? D.labelMonth(sv.prevMonth) : 'last month')) +
           (vsCat != null ? '<span class="target">' + (vsCat >= 0 ? vsCat.toFixed(1) + ' above' : Math.abs(vsCat).toFixed(1) + ' below') + ' the category average (' + sv.catAvg.toFixed(0) + ')</span>' : '') + '</div>' +
         '<p class="meaning" style="margin-top:14px">0–100, compared with sellers in the same category. 50 is the pass mark.</p>' +
       '</div><div><div class="legend" style="margin-bottom:6px"><span><i></i>This seller</span><span><i class="d"></i>Category average</span></div><div class="chart" id="vChart"></div></div></section>' +
       '<section class="kpis reveal" style="--i:2" aria-label="Seller metrics">' +
         kpi('3-month sales', money(s.gmv3, true), 'This month: ' + money(s.gmv, true)) +
-        kpi('Rank in category', sv.rank ? '#' + sv.rank + '<span class="of"> of ' + sv.of + '</span>' : '—', 'By health score') +
-        kpi('Risk of breach next month', s.risk == null ? '—' : s.risk.toFixed(0) + '%', s.risk == null ? 'Latest month only' : 'Model forecast') +
-        kpi('Expected sales at risk', s.expected == null ? '—' : money(s.expected, true), 'Sales × risk') +
+        kpi('Rank in category', sv.rank ? '#' + sv.rank + '<span class="of"> of ' + sv.of + '</span>' : NA, 'By health score') +
+        kpi('Risk of breach next month', s.risk == null ? NA : s.risk.toFixed(0) + '%', s.risk == null ? 'Latest month only' : 'Model forecast') +
+        kpi('Expected sales at risk', s.expected == null ? NA : money(s.expected, true), 'Sales × risk') +
       '</section>' +
       '<section class="section reveal" style="--i:3"><div class="section-h"><div><div class="label">What this means</div><h2>Insights for this seller</h2></div></div><div class="insights">' + ins.map(insightHtml).join('') + '</div></section>' +
       '<section class="section split reveal" style="--i:4"><div><div class="section-h"><div><div class="label">Health dimensions</div><h2>Where it stands</h2></div></div>' +
         s.dims.map(function(val, i) {
-          return '<div class="dimrow"><span' + (i === s.weakest ? ' style="color:var(--bad)"' : '') + '>' + e(s.dimNames[i]) + '</span><div class="dimbar"><i style="width:' + (val || 0) + '%"></i>' + (s.catDims[i] != null ? '<b style="left:' + s.catDims[i] + '%"></b>' : '') + '</div><span class="num dim">' + (val == null ? '—' : val.toFixed(0)) + '</span></div>';
+          return '<div class="dimrow"><span' + (i === s.weakest ? ' style="color:var(--bad)"' : '') + '>' + e(s.dimNames[i]) + '</span><div class="dimbar"><i style="width:' + (val || 0) + '%"></i>' + (s.catDims[i] != null ? '<b style="left:' + s.catDims[i] + '%"></b>' : '') + '</div><span class="num dim">' + (val == null ? NA : val.toFixed(0)) + '</span></div>';
         }).join('') + '<p class="fine">Bar = seller · red tick = category average</p></div>' +
         '<div><div class="section-h"><div><div class="label">Same category</div><h2>Other sellers to watch</h2></div></div>' +
         (sv.peers.length ? '<ul class="plain">' + sv.peers.map(function(x) {
@@ -408,7 +447,7 @@
     $('#clearVendor').addEventListener('click', function() { S.vendor = ''; rerender(); });
     $$('.rowbtn[data-sid]', v).forEach(function(b) { b.addEventListener('click', function() { selectVendor(b.dataset.sid); }); });
     lineChart($('#vChart'), sv.history, { h: 190, axis: true, unit: '', label: 'Seller health score vs category average', series: [{ key: 'healthy', color: '--chart-1', w: 2.5 }, { key: 'pass', color: '--chart-2', dash: true, w: 1.5 }], target: 50, mark: S.month,
-      tip: function(p) { return D.labelMonth(p.m) + ' · seller ' + (p.healthy == null ? '—' : p.healthy.toFixed(0)) + ' · category ' + (p.pass == null ? '—' : p.pass.toFixed(0)); } });
+      tip: function(p) { return D.labelMonth(p.m) + ' · seller ' + (p.healthy == null ? NA : p.healthy.toFixed(0)) + ' · category ' + (p.pass == null ? NA : p.pass.toFixed(0)); } });
   }
 
   /* ------------------------------------------------- seller health (feed) -- */
@@ -429,7 +468,7 @@
         '<label class="field" style="min-width:200px"><span>Sort by</span><select class="input" id="sortBy"><option value="risk"' + (S.sort === 'risk' ? ' selected' : '') + '>Expected risk / sales</option><option value="sales"' + (S.sort === 'sales' ? ' selected' : '') + '>3-month sales</option><option value="score"' + (S.sort === 'score' ? ' selected' : '') + '>Lowest health score first</option></select></label></div>' +
       '<section class="kpis reveal" style="--i:1" aria-label="Summary of the filtered sellers">' +
         kpi('Sellers', String(rows.length), rows.length === all.length ? 'Matching the filters' : 'of ' + all.length + ' in view') +
-        kpi('Average health score', avg == null ? '—' : avg.toFixed(0), 'Pass mark 50') +
+        kpi('Average health score', avg == null ? NA : avg.toFixed(0), 'Pass mark 50') +
         kpi('Below standard', String(breach), rows.length ? (breach / rows.length * 100).toFixed(0) + '% of these sellers' : '') +
         kpi('3-month sales', money(rows.reduce(function(t, s) { return t + (s.gmv3 || 0); }, 0), true), 'Of these sellers') +
       '</section>' +
@@ -455,7 +494,7 @@
       var sc = s.phs3 == null ? 0 : s.phs3;
       return '<li class="feed-item reveal" style="--i:' + Math.min(i, 8) + '"><button type="button" data-sid="' + e(s.fullId) + '">' +
         '<span class="fi-id"><span class="mono">' + e(s.id) + '</span><span class="dim">' + e(s.category) + '</span></span>' +
-        '<span class="fi-score"><span class="num">' + (s.phs3 == null ? '—' : s.phs3.toFixed(0)) + '</span><span class="scorebar"><i style="width:' + sc + '%;--c:' + (sc >= 50 ? 'var(--good)' : sc >= 40 ? 'var(--warn)' : 'var(--bad)') + '"></i><b></b></span></span>' +
+        '<span class="fi-score"><span class="num">' + (s.phs3 == null ? NA : s.phs3.toFixed(0)) + '</span><span class="scorebar"><i style="width:' + sc + '%;--c:' + (sc >= 50 ? 'var(--good)' : sc >= 40 ? 'var(--warn)' : 'var(--bad)') + '"></i><b></b></span></span>' +
         '<span class="status ' + s.status + '">' + e(s.statusLabel) + '</span>' +
         '<span class="fi-issue muted">' + e(s.mainIssue) + '</span>' +
         '<span class="fi-act">' + e(s.action) + '</span>' +
@@ -485,19 +524,76 @@
     });
   }
 
+  /* ------------------------------------------------ users & access (admin) -- */
+  var ROLE_OPTS = [['exec', 'Executive / VP (admin)'], ['partner', 'Partner manager'], ['procurement', 'Procurement lead']];
+  function roleSelect(cur, email) {
+    return '<select class="input input-sm" data-role-for="' + e(email) + '" aria-label="Role for ' + e(email) + '">' + ROLE_OPTS.map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
+  }
+  function viewUsers(v) {
+    if (!isAdmin()) { location.hash = '#/overview'; return; }
+    v.innerHTML = '<div class="page-title reveal"><div><div class="label">Admin · Executive / VP</div><h1>Users &amp; access</h1>' +
+      '<p>See who has access, approve waiting requests and change the one view each person can open. Changes are saved to the private access list.</p></div>' +
+      '<button class="btn" id="usersReload" type="button">Refresh</button></div><div id="usersBox" class="reveal" style="--i:1"><p class="muted">Loading users…</p></div>';
+    $('#usersReload').addEventListener('click', function() { loadUsers(); });
+    loadUsers();
+  }
+  async function loadUsers() {
+    var box = $('#usersBox'); if (!box) return;
+    if (CFG.DEMO_MODE || !API.configured()) { box.innerHTML = '<p class="na-block">Data not available: the backend isn’t connected yet, so the user list can’t be shown. See backend/SETUP.md.</p>'; return; }
+    var r = await API.api('admin.list');
+    if (!r.ok) { box.innerHTML = '<p class="na-block">Data not available: ' + e(r.error === 'forbidden' ? 'only Executive / VP admins can see users.' : 'the user list could not be loaded.') + '</p>'; return; }
+    var pending = r.requests.filter(function(q) { return /^pending/i.test(q.status || 'Pending'); });
+    var fmt = function(d) { return d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Need more info'; };
+    box.innerHTML =
+      '<section class="section" style="margin-top:0"><div class="section-h"><div><div class="label">Waiting for you</div><h2>Access requests <span class="count">' + pending.length + '</span></h2></div></div>' +
+        (pending.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Role</th><th>Wants to know</th><th>Asked on</th><th></th></tr></thead><tbody>' +
+          pending.map(function(q) {
+            return '<tr><td>' + e(q.name || 'Need more info') + '</td><td class="mono">' + e(q.email) + '</td><td>' + e(q.company || 'Need more info') + '</td><td>' + roleSelect(q.requested_role, q.email) + '</td>' +
+              '<td class="muted">' + e(q.interest || 'Need more info') + (q.message ? '<br><span class="fine">' + e(String(q.message).slice(0, 140)) + '</span>' : '') + '</td><td>' + fmt(q.timestamp) + '</td>' +
+              '<td class="actions"><button class="btn btn-primary btn-sm" data-act="Approved" data-email="' + e(q.email) + '" type="button">Approve</button><button class="btn btn-sm" data-act="Rejected" data-email="' + e(q.email) + '" type="button">Reject</button></td></tr>';
+          }).join('') + '</tbody></table></div>' : '<p class="muted">No requests waiting. New users who ask for access appear here.</p>') + '</section>' +
+      '<section class="section"><div class="section-h"><div><div class="label">Allow-list</div><h2>People with access <span class="count">' + r.allow.length + '</span></h2></div></div>' +
+        (r.allow.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Status</th><th>Added</th><th></th></tr></thead><tbody>' +
+          r.allow.map(function(a) {
+            var on = /^approved/i.test(a.status || 'Approved'), me = String(a.email).toLowerCase() === S.user;
+            return '<tr><td class="mono">' + e(a.email) + (me ? ' <span class="dim">(you)</span>' : '') + '</td><td>' + e(a.name || 'Need more info') + '</td><td>' + roleSelect(a.role, a.email) + '</td>' +
+              '<td><span class="status ' + (on ? 'green' : 'red') + '">' + (on ? 'Approved' : 'Blocked') + '</span></td><td>' + fmt(a.added_on) + '</td>' +
+              '<td class="actions"><button class="btn btn-sm" data-act="save" data-email="' + e(a.email) + '" type="button">Save role</button>' +
+              (me ? '' : '<button class="btn btn-sm" data-act="' + (on ? 'Blocked' : 'Approved') + '" data-email="' + e(a.email) + '" type="button">' + (on ? 'Remove access' : 'Restore') + '</button>') + '</td></tr>';
+          }).join('') + '</tbody></table></div>' : '<p class="muted">Data not available: nobody is on the allow-list yet.</p>') +
+        '<p class="fine">Executive / VP = admin (all views + this page). Partner manager and Procurement lead see only their own view.</p></section>';
+    $$('[data-act]', box).forEach(function(b) {
+      b.addEventListener('click', async function() {
+        var email = b.dataset.email, sel = $('[data-role-for="' + email.replace(/"/g, '') + '"]', box);
+        var payload = { email: email, role: sel ? sel.value : undefined };
+        if (b.dataset.act !== 'save') payload.status = b.dataset.act;
+        b.disabled = true; b.textContent = 'Saving…';
+        var res = await API.api('admin.update', payload);
+        toast(res.ok ? 'Saved' : 'Could not save: ' + (res.error || 'error'));
+        loadUsers();
+      });
+    });
+  }
+
   /* -------------------------------------------------- account / support ---- */
   function viewAccount(v) {
     v.innerHTML = '<div class="page-title reveal"><div><div class="label">Account</div><h1>Your account</h1></div></div>' +
       '<div class="narrow stack reveal" style="--i:1">' +
         '<div class="facts"><div><div class="label">Signed in as</div><div class="v" style="font-size:20px;word-break:break-all">' + e(S.user) + '</div></div>' +
-        '<div><div class="label">Access</div><div class="v" style="font-size:20px">Demo viewer</div></div>' +
+        '<div><div class="label">Access</div><div class="v" style="font-size:20px">' + e(roleLabel()) + '</div></div>' +
         '<div><div class="label">Default currency</div><div class="v" style="font-size:20px">' + (S.currency === 'INR' ? '₹ Rupees' : '$ US dollars') + '</div></div>' +
         '<div><div class="label">Theme</div><div class="v" style="font-size:20px">' + (theme() === 'dark' ? 'Dark' : 'Light') + '</div></div></div>' +
         '<p class="muted" style="margin:0">Currency and theme can be changed in the sidebar and are remembered on this device.</p>' +
         '<div class="row"><button class="btn btn-primary" id="signOut2" type="button">Sign out</button><a class="btn" href="#/feedback">Send feedback</a></div></div>';
     $('#signOut2').addEventListener('click', signOut);
   }
-  function signOut() { S.user = ''; S.vendor = ''; store.set('user', null); app.innerHTML = ''; location.hash = '#/'; }
+  function roleLabel() { return { exec: 'Executive / VP · admin', partner: 'Partner manager', procurement: 'Procurement lead' }[S.role] || 'Viewer'; }
+  function signOut() {
+    S.user = ''; S.role = ''; S.vendor = ''; store.set('user', null); API.setSession('');
+    if (window.PSPA_AGENT) window.PSPA_AGENT.unmount();
+    app.innerHTML = ''; location.hash = '#/signin';
+  }
+  window.addEventListener('pspa:signedout', function() { if (S.user) { toast('Your session ended. Please sign in again.'); signOut(); } });
 
   function viewConsultIn(v) {
     v.innerHTML = '<div class="page-title reveal"><div><div class="label">Consult us</div><h1>Talk to the team</h1><p>Ask for a walkthrough, a new data source or a custom view.</p></div></div>' +
@@ -509,7 +605,7 @@
       ev.preventDefault();
       var f = ev.target, data = { kind: 'consult', email: S.user, interest: f.interest.value, message: f.message.value.trim() };
       if (!data.message) { $('#ciErr').textContent = 'Please write a short message.'; f.message.classList.add('invalid'); return; }
-      showSent(v, await sendForm(data, CFG.CONSULT_FORM_ENDPOINT, CFG.CONSULT_EMAIL, 'PSPA consultation'), 'Consult us');
+      showSent(v, await sendForm({ kind: 'consult', topic: data.interest, message: data.message }), 'Consult us');
     });
   }
   function viewFeedback(v) {
@@ -523,29 +619,24 @@
     $('#fbForm').addEventListener('submit', async function(ev) {
       ev.preventDefault();
       if (!rating) { $('#fbErr').textContent = 'Please choose a rating from 1 to 5.'; return; }
-      showSent(v, await sendForm({ kind: 'feedback', email: S.user, rating: rating, message: ev.target.message.value.trim() }, CFG.FEEDBACK_ENDPOINT || CFG.CONSULT_FORM_ENDPOINT, CFG.FEEDBACK_EMAIL || CFG.CONSULT_EMAIL, 'PSPA feedback'), 'Feedback');
+      showSent(v, await sendForm({ kind: 'feedback', rating: rating, message: ev.target.message.value.trim() }), 'Feedback');
     });
   }
-  async function sendForm(data, endpoint, email, subject) {
-    if (endpoint) {
-      try { var r = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(data) }); return r.ok ? 'sent' : 'failed'; }
-      catch (x) { return 'failed'; }
-    }
-    if (email) {
-      location.href = 'mailto:' + encodeURIComponent(email) + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(Object.keys(data).map(function(k) { return k + ': ' + data[k]; }).join('\n'));
-      return 'mail';
-    }
-    return 'unconfigured';
+  /** Consult + feedback are stored privately by the backend (Firestore). */
+  async function sendForm(data) {
+    if (CFG.DEMO_MODE || !API.configured()) return 'unconfigured';
+    var r = await API.api('feedback', data);
+    return r.ok ? 'sent' : 'failed';
   }
   function showSent(v, result, label) {
     var m = { sent: ['Thank you.', 'Sent. We will reply to ' + e(S.user) + '.'], mail: ['Almost done.', 'Your email app opened with the message filled in. Press send there.'],
-      failed: ['That didn’t go through.', 'Please try again in a minute.'], unconfigured: ['Thank you.', 'This demo isn’t connected to an inbox yet, so nothing was sent. The site owner can connect one in assets/js/config.js.'] }[result];
+      failed: ['That didn’t go through.', 'Please try again in a minute.'], unconfigured: ['Thank you.', 'Messages aren’t switched on yet, so nothing was sent. The site owner needs to connect the backend.'] }[result];
     v.innerHTML = '<div class="narrow stack reveal"><div class="label">' + e(label) + '</div><div class="done-mark">' + (result === 'failed' ? '×' : '✓') + '</div><h1 style="font:400 40px/1 var(--serif);margin:0">' + m[0] + '</h1><p class="muted" style="margin:0">' + m[1] + '</p>' +
       '<div class="row"><a class="btn" href="#/overview">Back to overview</a></div></div>';
   }
 
   /* --------------------------------------------------------------- shared -- */
-  function kpi(label, value, sub) { return '<div class="kpi"><div class="label">' + e(label) + '</div><div class="v">' + value + '</div><div class="s">' + e(sub) + '</div></div>'; }
+  function kpi(label, value, sub) { return '<div class="kpi"><div class="label">' + e(label) + '</div><div class="v' + (String(value).indexOf(NA) >= 0 ? ' na' : '') + '">' + value + '</div><div class="s">' + e(sub) + '</div></div>'; }
   function deltaPill(d, suffix) {
     if (d == null) return '<span class="pill flat">No earlier month</span>';
     var k = Math.abs(d) < 0.05 ? 'flat' : d > 0 ? 'up' : 'down';
@@ -555,7 +646,19 @@
 
   /* -------------------------------------------------------------- charts -- */
   function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+  /** Empty chart frame (axes + message) so a chart never disappears. */
+  function emptyChart(node, h, msg) {
+    if (!node) return;
+    var W = Math.max(320, node.clientWidth || 600), H = h || 220;
+    node.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + e(msg) + '">' +
+      [0.25, 0.5, 0.75].map(function(f) { return '<line class="grid" x1="36" x2="' + (W - 8) + '" y1="' + (H * f) + '" y2="' + (H * f) + '"/>'; }).join('') +
+      '<line x1="36" x2="36" y1="10" y2="' + (H - 26) + '" stroke="' + css('--rule-strong') + '"/><line x1="36" x2="' + (W - 8) + '" y1="' + (H - 26) + '" y2="' + (H - 26) + '" stroke="' + css('--rule-strong') + '"/>' +
+      '<text x="' + (W / 2) + '" y="' + (H / 2) + '" text-anchor="middle" class="na-text">' + e(msg) + '</text></svg>';
+  }
   function lineChart(node, pts, opts) {
+    if (!node) return;
+    var nOk = 0; opts.series.forEach(function(se) { pts.forEach(function(p) { if (p[se.key] != null && !isNaN(p[se.key])) nOk++; }); });
+    if (nOk < 2) { emptyChart(node, opts.h, 'Data not available for this ' + (opts.axis ? 'period' : 'month') + '.'); return; }
     var W = Math.max(320, node.clientWidth || 600), H = opts.h || 220, P = { l: opts.axis ? 36 : 4, r: 8, t: 10, b: opts.axis ? 26 : 6 };
     var vals = []; opts.series.forEach(function(s) { pts.forEach(function(p) { if (p[s.key] != null) vals.push(p[s.key]); }); });
     if (opts.target != null) vals.push(opts.target);
@@ -618,18 +721,18 @@
       '<div class="drawer-b">' +
         '<div class="note"><b>Next step: ' + e(s.action) + '.</b> ' + e(s.mainIssue === 'No issue' ? 'Meets every standard this month.' : s.mainIssue + '.') + (s.playbook ? ' ' + e(s.playbook.replace(/^Focus:\s*/, 'Focus on ')) + '.' : '') + '</div>' +
         '<div class="facts">' +
-          '<div><div class="label">Health score (3 months)</div><div class="v">' + (s.phs3 == null ? '—' : s.phs3.toFixed(0)) + '<span class="dim" style="font-size:16px"> / 100</span></div></div>' +
+          '<div><div class="label">Health score (3 months)</div><div class="v">' + (s.phs3 == null ? NA : s.phs3.toFixed(0)) + '<span class="dim" style="font-size:16px"> / 100</span></div></div>' +
           '<div><div class="label">3-month sales</div><div class="v">' + money(s.gmv3, true) + '</div></div>' +
-          '<div><div class="label">Risk of breach next month</div><div class="v">' + (s.risk == null ? '—' : s.risk.toFixed(0) + '%') + '</div></div>' +
-          '<div><div class="label">Expected sales at risk</div><div class="v">' + (s.expected == null ? '—' : money(s.expected, true)) + '</div></div>' +
+          '<div><div class="label">Risk of breach next month</div><div class="v">' + (s.risk == null ? NA : s.risk.toFixed(0) + '%') + '</div></div>' +
+          '<div><div class="label">Expected sales at risk</div><div class="v">' + (s.expected == null ? NA : money(s.expected, true)) + '</div></div>' +
         '</div>' +
         '<div><div class="label" style="margin-bottom:8px">Five health dimensions · bar = seller, red tick = category average</div>' +
           s.dims.map(function(v, i) {
-            return '<div class="dimrow"><span' + (i === s.weakest ? ' style="color:var(--bad)"' : '') + '>' + e(s.dimNames[i]) + '</span><div class="dimbar"><i style="width:' + (v || 0) + '%"></i>' + (s.catDims[i] != null ? '<b style="left:' + s.catDims[i] + '%"></b>' : '') + '</div><span class="num dim">' + (v == null ? '—' : v.toFixed(0)) + '</span></div>';
+            return '<div class="dimrow"><span' + (i === s.weakest ? ' style="color:var(--bad)"' : '') + '>' + e(s.dimNames[i]) + '</span><div class="dimbar"><i style="width:' + (v || 0) + '%"></i>' + (s.catDims[i] != null ? '<b style="left:' + s.catDims[i] + '%"></b>' : '') + '</div><span class="num dim">' + (v == null ? NA : v.toFixed(0)) + '</span></div>';
           }).join('') + '</div>' +
         (hist.length > 1 ? '<div><div class="label" style="margin-bottom:8px">Health score history · dashed = pass mark 50</div><div class="chart" id="drChart"></div></div>' : '') +
       '</div>');
-    if (hist.length > 1) lineChart($('#drChart'), hist, { h: 150, axis: true, label: 'Seller health score history', series: [{ key: 'healthy', color: '--chart-1', w: 2 }], target: 50, mark: m, unit: '', tip: function(p) { return D.labelMonth(p.m) + ' · score ' + (p.healthy == null ? '—' : p.healthy.toFixed(0)); } });
+    if (hist.length > 1) lineChart($('#drChart'), hist, { h: 150, axis: true, label: 'Seller health score history', series: [{ key: 'healthy', color: '--chart-1', w: 2 }], target: 50, mark: m, unit: '', tip: function(p) { return D.labelMonth(p.m) + ' · score ' + (p.healthy == null ? NA : p.healthy.toFixed(0)); } });
   }
   function openAsk() {
     openDrawer('<div class="drawer-h"><div style="flex:1"><div class="label"><span class="emo">✨</span> Coming soon</div><h2 id="drTitle">Ask AI</h2></div><button class="btn btn-text" data-close type="button">Close ✕</button></div>' +
@@ -640,16 +743,20 @@
 
   /* --------------------------------------------------------------- router -- */
   function setPersona(id) {
+    if (!isAdmin()) id = S.role;
     S.persona = id; store.set('persona', id); S.vendor = ''; S.tile = ''; S.callAll = false;
     if (S.view !== 'overview') { location.hash = '#/overview'; return; }
     rerender(); window.scrollTo({ top: 0 });
   }
   var PV = window.PSPA_PERSONAS({
-    D: D, CFG: CFG, S: S, store: store, e: e, $: $, $$: $$, pct: pct, money: money, kpi: kpi, css: css,
-    lineChart: lineChart, bindTips: bindTips, openDrawer: openDrawer, closeDrawer: closeDrawer,
+    D: D, CFG: CFG, S: S, store: store, NA: NA, isAdmin: isAdmin, e: e, $: $, $$: $$, pct: pct, money: money, kpi: kpi, css: css,
+    lineChart: lineChart, emptyChart: emptyChart, bindTips: bindTips, openDrawer: openDrawer, closeDrawer: closeDrawer,
     selectVendor: selectVendor, rerender: rerender, renderView: renderView, setPersona: setPersona
   });
-  var APP_VIEWS = ['overview', 'sellers', 'categories', 'account', 'consult', 'feedback'];
+  if (window.PSPA_AGENT) window.PSPA_AGENT.init(function() {
+    return { user: S.user, name: S.name, role: S.role, view: S.view, month: S.month, category: S.category, seller: S.vendor || S.focus || '', persona: S.persona, currency: S.currency };
+  });
+  var APP_VIEWS = ['overview', 'sellers', 'categories', 'account', 'consult', 'feedback', 'users'];
   function route() {
     var h = location.hash.replace(/^#\/?/, '');
     if (h === 'dashboard') h = 'overview';

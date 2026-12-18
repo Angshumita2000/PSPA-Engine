@@ -26,7 +26,10 @@ window.PSPA_AGENT = (function() {
   function md(t) {
     var h = e(t);
     h = h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
-    h = h.replace(/\[([^\]]+)\]\((#\/(?:overview|sellers|categories|users|account|feedback|consult))\)/g, '<a href="$2" class="st-link">$1</a>');
+    h = h.replace(/\[([^\]]+)\]\((?:https?:\/\/[^)\s#]*)?(#\/(?:overview|sellers|categories|users|account|feedback|consult))\)/g, '<a href="$2" class="st-link">$1</a>');
+    h = h.replace(/(^|[\s(])https?:\/\/[^\s#)]*(#\/(overview|sellers|categories|users|account|feedback|consult))\b/g, function(_, pre, hash, page) {
+      return pre + '<a href="' + hash + '" class="st-link">' + page.charAt(0).toUpperCase() + page.slice(1) + '</a>';
+    });
     h = h.replace(/(^|\n)(Where to find it:)/g, '$1<span class="st-where">$2</span>');
     return h.replace(/\n/g, '<br>');
   }

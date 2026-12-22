@@ -266,18 +266,29 @@
       if (sw) { var wv = sw.split(',').map(Number); if (wv.length === 5 && wv.reduce(function(a, b) { return a + b; }, 0) === 100) D.setWeights(wv); }
       app.innerHTML = '<div class="shell"><aside class="sidebar" id="sidebar" aria-label="Navigation and filters"></aside>' +
         '<div class="content"><header class="mbar"><button class="icon-btn" id="menuBtn" type="button" aria-controls="sidebar" aria-expanded="false">☰ Menu</button><div class="brand">PSPA</div></header>' +
+        '<button class="theme-fab" id="themeFab" type="button"></button>' +
         '<main class="main" id="view" tabindex="-1"></main>' +
         '<footer class="foot"><span>Data: PSPA engine on Olist marketplace sellers, Jan 2017 – Aug 2018</span><span id="rateNote"></span></footer></div></div>' +
         '<div class="scrim" id="scrim"></div><aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drTitle"></aside>';
+      $('#themeFab').addEventListener('click', function() { setTheme(theme() === 'dark' ? 'light' : 'dark'); rerender(); });
       $('#scrim').addEventListener('click', function() { closeDrawer(); closeSidebar(); });
       document.onkeydown = function(ev) { if (ev.key === 'Escape') { closeDrawer(); closeSidebar(); } };
       $('#menuBtn').addEventListener('click', function() { var o = !document.body.classList.contains('nav-open'); document.body.classList.toggle('nav-open', o); this.setAttribute('aria-expanded', o); $('#scrim').classList.toggle('open', o); });
     }
     renderSidebar();
     renderView();
+    syncThemeFab();
   }
   function closeSidebar() { document.body.classList.remove('nav-open'); var m = $('#menuBtn'); if (m) m.setAttribute('aria-expanded', 'false'); }
-  function rerender() { renderSidebar(); renderView(); }
+  function rerender() { renderSidebar(); renderView(); syncThemeFab(); }
+  /** Small sun / moon button, top-right corner of every dashboard page. */
+  function syncThemeFab() {
+    var b = $('#themeFab'); if (!b) return;
+    var dark = theme() === 'dark';
+    b.innerHTML = '<span class="emo" aria-hidden="true">' + (dark ? '☀️' : '🌙') + '</span>';
+    b.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+    b.title = dark ? 'Light theme' : 'Dark theme';
+  }
 
   /* -------------------------------------------------------------- sidebar -- */
   function renderSidebar() {
@@ -587,17 +598,14 @@
   /* ------------------------------------------------------------- settings -- */
   function viewSettings(v) {
     var w = D.weights(), dw = D.defaultWeights(), custom = w.join() !== dw.join();
-    v.innerHTML = '<div class="page-title reveal"><div><div class="label">Settings</div><h1>Settings</h1><p>Saved on this device.</p></div></div>' +
+    v.innerHTML = '<div class="page-title reveal"><div><div class="label">Settings</div><h1>Settings</h1><p>Saved on this device. For light / dark, use the 🌙 button in the top-right corner.</p></div></div>' +
       '<div class="narrow stack reveal" style="--i:1">' +
-        '<div class="setrow"><div><b>Theme</b><p class="fine">Light or dark. Charts switch palette too.</p></div>' +
-          '<div class="seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (theme() !== 'dark') + '">☀️ Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (theme() === 'dark') + '">🌙 Dark</button></div></div>' +
         '<div class="setrow"><div><b>Currency</b><p class="fine">Data is in Brazilian reais, shown as ₹ or $ (' + e(CFG.RATES_NOTE) + ').</p></div>' +
           '<div class="seg" role="group" aria-label="Currency"><button type="button" data-cur-set="INR" aria-pressed="' + (S.currency === 'INR') + '">₹ INR</button><button type="button" data-cur-set="USD" aria-pressed="' + (S.currency === 'USD') + '">$ USD</button></div></div>' +
         '<div class="setrow"><div><b>Health score weights</b><p class="fine">' + (custom ? 'Custom: ' + w.join(' / ') : 'Engine defaults: ' + dw.join(' / ')) + ' (customer experience / fulfilment / speed / price / consistency). Change them on the Overview with “Test different PHS priorities”.</p></div>' +
           (custom ? '<button class="btn" id="wResetSet" type="button">Reset</button>' : '<a class="btn" href="#/overview">Open Overview</a>') + '</div>' +
         '<div class="setrow"><div><b>Signed in as</b><p class="fine">' + e(S.user) + ' · ' + e(roleLabel()) + '</p></div><a class="btn" href="#/account">Account</a></div>' +
       '</div>';
-    $$('[data-theme-set]', v).forEach(function(b) { b.addEventListener('click', function() { setTheme(b.dataset.themeSet); rerender(); }); });
     $$('[data-cur-set]', v).forEach(function(b) { b.addEventListener('click', function() { S.currency = b.dataset.curSet; store.set('currency', S.currency); rerender(); }); });
     var wr = $('#wResetSet'); if (wr) wr.addEventListener('click', function() { D.setWeights(dw); store.set('weights', null); rerender(); toast('Weights reset to engine defaults'); });
   }

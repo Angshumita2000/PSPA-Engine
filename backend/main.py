@@ -70,8 +70,14 @@ def _unb64(s):
   return base64.urlsafe_b64decode(s + '=' * (-len(s) % 4))
 
 
+def is_admin(email):
+  """Only the emails in the ADMIN_EMAILS GitHub secret can manage users. Executives are not admins."""
+  return norm(email) in ADMINS
+
+
 def sign(u):
-  payload = _b64(json.dumps({'e': u['email'], 'r': u['role'], 'n': u.get('name', ''), 'x': int((time.time() + SESSION_HOURS * 3600) * 1000)}).encode())
+  payload = _b64(json.dumps({'e': u['email'], 'r': u['role'], 'n': u.get('name', ''), 'a': is_admin(u['email']),
+                             'x': int((time.time() + SESSION_HOURS * 3600) * 1000)}).encode())
   return payload + '.' + _b64(hmac.new(SECRET.encode(), payload.encode(), hashlib.sha256).digest())
 
 
@@ -89,6 +95,7 @@ def verify(tok):
     return None
   if p.get('x', 0) < time.time() * 1000:
     return None
+  p['a'] = is_admin(p['e'])                 # always from the server-side list, never trusted from the token
   hit = _ok_cache.get(p['e'])
   if hit and hit[1] > time.time():
     p['r'] = hit[0]
@@ -158,7 +165,7 @@ def act_auth(body, ip):
     return {'ok': False, 'reason': 'pending'}
   if u['status'] != 'Approved':
     return {'ok': False, 'reason': 'blocked'}
-  return {'ok': True, 'session': sign(u), 'user': {'email': email, 'role': u['role'], 'name': u.get('name', '')}}
+  return {'ok': True, 'session': sign(u), 'user': {'email': email, 'role': u['role'], 'name': u.get('name', ''), 'admin': is_admin(email)}}
 
 
 def act_request(body, ip):
@@ -182,7 +189,7 @@ def act_request(body, ip):
   out = {'ok': True, 'status': status}
   if status == 'Approved':
     u = lookup(email)
-    out.update({'session': sign(u), 'user': {'email': email, 'role': u['role'], 'name': u.get('name', '')}})
+    out.update({'session': sign(u), 'user': {'email': email, 'role': u['role'], 'name': u.get('name', ''), 'admin': is_admin(email)}})
   return out
 
 
@@ -191,13 +198,13 @@ def _iso(v):
 
 
 def act_admin_list(who):
-  if who['r'] != 'exec':
+  if not is_admin(who['e']):
     return {'ok': False, 'error': 'forbidden'}
   users = STORE.list_users()
   for a in ADMINS:
     if not any(norm(u.get('email')) == a for u in users):
-      users.append({'email': a, 'name': 'Admin (from ADMIN_EMAILS)', 'role': 'exec', 'status': 'Approved'})
-  allow = [{'email': u.get('email'), 'name': u.get('name', ''), 'role': u.get('role'), 'status': u.get('status'),
+      users.append({'email': a, 'name': 'Admin (from ADMIN_EMAILS)', 'role': 'exec', 'status': 'Approved', 'admin': True})
+  allow = [{'email': u.get('email'), 'name': u.get('name', ''), 'role': u.get('role'), 'status': u.get('status'), 'admin': is_admin(u.get('email')),
             'added_on': _iso(u.get('decided_on') or u.get('created'))} for u in users if u.get('status') in ('Approved', 'Blocked')]
   reqs = [{'timestamp': _iso(u.get('created')), 'name': u.get('name', ''), 'email': u.get('email'), 'company': u.get('company', ''),
            'requested_role': u.get('role'), 'interest': u.get('interest', ''), 'message': u.get('message', ''), 'status': u.get('status')}
@@ -208,7 +215,7 @@ def act_admin_list(who):
 
 
 def act_admin_update(who, body):
-  if who['r'] != 'exec':
+  if not is_admin(who['e']):
     return {'ok': False, 'error': 'forbidden'}
   email = norm(body.get('email'))
   if not valid_email(email):
@@ -263,7 +270,7 @@ def route(body, ip):
   if not rate_ok(f"{action}:{who['e']}", 30 if action == 'chat' else 120):
     return {'ok': False, 'error': 'rate_limited'}
   if action == 'me':
-    return {'ok': True, 'user': {'email': who['e'], 'role': who['r'], 'name': who.get('n', '')}}
+    return {'ok': True, 'user': {'email': who['e'], 'role': who['r'], 'name': who.get('n', ''), 'admin': who.get('a', False)}}
   if action == 'chat':
     return act_chat(who, body)
   if action == 'feedback':

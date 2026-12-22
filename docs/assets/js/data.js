@@ -68,8 +68,27 @@
       var v3 = await fetch((CFG.V3_JSON || 'data/pspa_v3.json') + '?v=' + Date.now());
       if (v3.ok) RAW.v3 = await v3.json();
     } catch (x) { RAW.v3 = null; }
+    normalise();
     index();
     return RAW;
+  }
+  /** engine_* tabs use slightly different column names; alias them once so every view works. */
+  function normalise() {
+    var a = function(r, to, from, f) { if (r[to] == null && r[from] != null) r[to] = f ? f(r[from]) : r[from]; };
+    tab('scorecard').forEach(function(r) { a(r, 'trend_label', 'trend'); });
+    tab('watch').forEach(function(r) {
+      a(r, 'pred_overall_risk_prob', 'breach_prob_next_month'); a(r, 'expected_gmv_at_risk_brl', 'expected_sales_at_risk_brl'); a(r, 'trend_label', 'trend');
+      if (r.uncertain_breach == null) r.uncertain_breach = !bool(r.passes_standards) && !bool(r.confirmed_breach);
+    });
+    tab('personas').forEach(function(r) { a(r, 'persona_tier', 'persona'); });
+    tab('personaSummary').forEach(function(r) { a(r, 'persona_tier', 'persona'); });
+    tab('earlyWarning').forEach(function(r) { a(r, 'Model', 'model'); a(r, 'ROC_AUC', 'roc_auc'); a(r, 'PR_AUC', 'pr_auc'); a(r, 'Lift_Top20pct', 'lift_top20pct'); });
+    tab('silhouette').forEach(function(r) { a(r, 'silhouette_5dim', 'silhouette'); });
+    tab('anomaly').forEach(function(r) { a(r, 'binom_test_alert_rate_pct', 'test_alert_rate_real', function(v) { return num(v) * 100; }); a(r, 'binom_alert_budget_pct', 'alert_budget', function(v) { return num(v) * 100; }); });
+    tab('topBottom').forEach(function(r) { a(r, 'avg_rev', 'avg_review'); a(r, 'disp_med', 'dispatch_days'); });
+    tab('hypothesesAll').forEach(function(r) { a(r, 't_stat', 't'); });
+    tab('hypotheses').forEach(function(r) { a(r, 't_stat', 't'); });
+    tab('baseline').forEach(function(r) { a(r, '2018_outcome', '2018 outcome'); });
   }
   function tab(k) { return (RAW.tabs[CFG.TABS[k]] || []); }
 
@@ -91,6 +110,8 @@
     IDX.exec = {};
     tab('exec').forEach(function(r) { IDX.exec[month(r.month)] = r; });
     IDX.execMonths = Object.keys(IDX.exec).sort();
+    IDX.market = {};
+    tab('market').forEach(function(r) { IDX.market[month(r.month)] = r; });
     IDX.v3 = {}; IDX.v3Month = null; IDX.v3Exec = [];
     if (RAW.v3) {
       IDX.v3Month = RAW.v3.watchMonth;
@@ -145,12 +166,27 @@
       (weakest != null && dims[weakest] < cat[weakest] ? 'Weak on ' + DIM_NAMES[weakest].toLowerCase() : 'No issue'));
     if (!main || (main === 'No issue' && !bool(r.passes_standards))) main = 'Need more info';
     var v = (m === IDX.v3Month) ? IDX.v3[r.seller_id] : null;
-    var ops = v ? {
-      odr: num(v.raw_odr_pct), lateDisp: num(v.late_dispatch_pct), carrierLate: num(v.carrier_late_delivery_pct),
-      negRev: num(v.neg_review_pct), avgReview: num(v.avg_review_score), cancels: num(v.canceled_n),
-      dispDays: num(v.dispatch_median_days), freight: num(v.freight_idx_ols), orders: num(v.orders_resolved_aug),
-      city: v.city, state: v.state, carrierOnly: bool(v.carrier_only_false_flag)
-    } : null;
+    var pc = function(x) { x = num(x); return x == null ? null : x * 100; };
+    var ops = null;
+    if (r.late_dispatch_rate != null || r.order_defect_rate != null) {     // engine_scorecard, every month
+      ops = { odr: pc(r.order_defect_rate), lateDisp: pc(r.late_dispatch_rate), negRev: pc(r.negative_review_rate),
+        avgReview: num(r.avg_review_score), dispDays: num(r.dispatch_days_median), freightShare: pc(r.freight_share),
+        orders: num(r.orders_resolved), carrierLate: null, cancels: null, freight: null };
+    }
+    if (v) {                                                                // courier detail (Aug 2018 only)
+      ops = ops || { odr: num(v.raw_odr_pct), lateDisp: num(v.late_dispatch_pct), negRev: num(v.neg_review_pct), avgReview: num(v.avg_review_score), dispDays: num(v.dispatch_median_days), orders: num(v.orders_resolved_aug) };
+      ops.carrierLate = num(v.carrier_late_delivery_pct); ops.cancels = num(v.canceled_n); ops.freight = num(v.freight_idx_ols);
+      ops.city = v.city; ops.state = v.state; ops.carrierOnly = bool(v.carrier_only_false_flag);
+    }
+    // Confidence: order volume + a 95% range on the defect rate (Wilson), so small sellers aren't over-read.
+    var n = num(r.orders_resolved), pd = num(r.order_defect_rate), conf = null;
+    if (r.confidence || n != null) {
+      conf = { level: r.confidence || (n >= 50 ? 'High' : n >= 15 ? 'Medium' : 'Low'), orders: n };
+      if (n && pd != null) {
+        var z = 1.96, den = 1 + z * z / n, ctr = (pd + z * z / (2 * n)) / den, half = z * Math.sqrt(pd * (1 - pd) / n + z * z / (4 * n * n)) / den;
+        conf.defect = pd * 100; conf.lo = Math.max(0, ctr - half) * 100; conf.hi = Math.min(1, ctr + half) * 100;
+      }
+    }
     var flags = [];
     if (ops) {
       if (ops.odr > STD.odr) flags.push({ k: 'odr', label: 'Overall defects', v: ops.odr, lim: STD.odr, unit: '%' });
@@ -162,6 +198,7 @@
     var prevRow = hist.filter(function(h) { return month(h.month) < m; }).pop();
     var suddenDrop = bool(r.anomaly_flag) && !!prevRow && bool(prevRow.passes_standards);
     var real = bool(r.confirmed_breach) ? 'Yes' : (!bool(r.passes_standards) ? 'Not yet sure' : 'Need more info');
+    var why = whyFlagged(r, hist, m, dims, ops, suddenDrop);
     return {
       id: String(r.seller_id).slice(0, 8), fullId: String(r.seller_id), category: r.peer_group,
       status: st.key, statusLabel: st.label, phs3: phs3(r), phs: phsNow(r), trend: r.trend_label || r.trend || 'Need more info',
@@ -174,9 +211,27 @@
       risk: w ? (num(w.pred_overall_risk_prob) || 0) * 100 : null,
       expected: w ? num(w.expected_gmv_at_risk_brl) : null,
       dims: dims, catDims: cat, weakest: weakest, dimNames: DIM_NAMES,
-      persona: p.persona_tier || null, playbook: p.playbook || null,
+      persona: p.persona_tier || null, playbook: p.playbook || null, conf: conf, why: why,
       history: hist.filter(function(h) { return month(h.month) <= m; }).map(function(h) { return { m: month(h.month), v: phs3(h) }; })
     };
+  }
+  /** Plain-English reasons, ordered like the engine's top risk drivers (dispatch speed, past breaches, negative reviews). */
+  function whyFlagged(r, hist, m, dims, ops, suddenDrop) {
+    var out = [];
+    (r.breach_list ? String(r.breach_list).split(',') : []).forEach(function(b) {
+      b = b.trim();
+      var val = ops ? { late_dispatch: ops.lateDisp, odr: ops.odr, neg_review: ops.negRev }[b] : null;
+      var lim = { late_dispatch: STD.lateDisp, odr: STD.odr, neg_review: STD.negRev }[b];
+      out.push((ISSUE[b] || b) + (val != null && lim != null && val > lim ? ' ' + val.toFixed(0) + '%' : ' (3-month average)'));
+    });
+    if (dims[2] != null && dims[2] < 35) out.push('slow dispatch (speed score ' + dims[2].toFixed(0) + ')');
+    var past = hist.filter(function(h) { return month(h.month) < m; }).slice(-6);
+    var fails = past.filter(function(h) { return !bool(h.passes_standards); }).length;
+    if (fails >= 2) out.push('broke a rule in ' + fails + ' of the last ' + past.length + ' months');
+    if (ops && ops.negRev != null && ops.negRev >= 15 && !/neg_review/.test(r.breach_list || '')) out.push('bad reviews ' + ops.negRev.toFixed(0) + '%');
+    if (suddenDrop) out.push('sudden drop vs last month');
+    if (/Declin/.test(r.trend_label || r.trend || '')) out.push('score trending down');
+    return out.slice(0, 3);
   }
   var STD = { odr: 33, lateDisp: 18, negRev: 22 };
   var TILE = { 'Promote / Protect': 'protect', 'Grow': 'grow', 'Coach urgently': 'fix', 'Review / Offboard': 'replace', 'Coach': 'coach' };
@@ -369,7 +424,8 @@
     m = IDX.months.indexOf(m) >= 0 ? m : IDX.latest;
     var rows = rowsFor(m, cat), cur = metrics(rows);
     var sellers = rows.map(function(r) { return seller(r, m); });
-    var hasOps = m === IDX.v3Month && !!RAW.v3, hasForecast = m === IDX.watchMonth;
+    var hasForecast = m === IDX.watchMonth;
+    var hasOps = rows.some(function(r) { return r.late_dispatch_rate != null; }) || (m === IDX.v3Month && !!RAW.v3);
     var totG = gsum(sellers);
 
     /* ---------- executive ---------- */
@@ -397,20 +453,22 @@
     var wrongList = Object.keys(BREACH_LABEL).map(function(k) { return { k: k, label: BREACH_LABEL[k], n: wrong[k] || 0 }; }).sort(function(a, b) { return b.n - a.n; });
     var callList = sellers.filter(function(s) { return !s.passes || s.suddenDrop || s.slipping; })
       .sort(function(a, b) { return (b.expected || 0) - (a.expected || 0) || (b.gmv3 || 0) - (a.gmv3 || 0); });
-    var courier = IDX.v3Exec.map(function(r) { return { m: r.month, seller: num(r.mkt_late_dispatch_rate) * 100, courier: num(r.mkt_late_delivery_rate) * 100 }; });
+    var courier = Object.keys(IDX.market).sort().map(function(k) { var r = IDX.market[k]; return { m: k, seller: num(r.late_dispatch_rate) * 100, courier: num(r.late_delivery_rate) * 100 }; });
+    if (!courier.length) courier = IDX.v3Exec.map(function(r) { return { m: r.month, seller: num(r.mkt_late_dispatch_rate) * 100, courier: num(r.mkt_late_delivery_rate) * 100 }; });
+    var mk = IDX.market[m];
 
     /* ---------- procurement ---------- */
     var byG = sellers.slice().sort(function(a, b) { return (b.gmv || 0) - (a.gmv || 0); });
     var topN = Math.max(1, Math.ceil(byG.length * 0.1));
-    var withOps = sellers.filter(function(s) { return s.ops && s.ops.freight != null && s.ops.lateDisp != null; });
-    var avgCost = mean(withOps.map(function(s) { return s.ops.freight; })), avgOnTime = mean(withOps.map(function(s) { return 100 - s.ops.lateDisp; }));
+    var withOps = sellers.filter(function(s) { return s.ops && s.ops.freightShare != null && s.ops.lateDisp != null; });
+    var avgCost = mean(withOps.map(function(s) { return s.ops.freightShare; })), avgOnTime = mean(withOps.map(function(s) { return 100 - s.ops.lateDisp; }));
     withOps.forEach(function(s) {
-      var cheap = s.ops.freight <= avgCost, fast = (100 - s.ops.lateDisp) >= avgOnTime;
+      var cheap = s.ops.freightShare <= avgCost, fast = (100 - s.ops.lateDisp) >= avgOnTime;
       s.quad = cheap && fast ? 'keep' : !cheap && fast ? 'negotiate' : cheap && !fast ? 'coach' : 'replace';
     });
-    var costly = withOps.filter(function(s) { return s.ops.freight > 1.5 || s.ops.lateDisp > STD.lateDisp || s.ops.dispDays > 3.7; });
+    var costly = withOps.filter(function(s) { return s.ops.freightShare > 40 || s.ops.lateDisp > STD.lateDisp || s.ops.dispDays > 3.7; });
     var gW = sum(withOps, function(s) { return s.gmv; });
-    var avgFreightW = gW ? sum(withOps, function(s) { return s.gmv * s.ops.freight; }) / gW : null;
+    var avgFreightW = gW ? sum(withOps, function(s) { return s.gmv * s.ops.freightShare; }) / gW : null;
     var all = rowsFor(m, null).map(function(r) { return seller(r, m); });
     var catMix = IDX.categories.map(function(c) {
       var xs = all.filter(function(s) { return s.category === c; }), t = gsum(xs);
@@ -442,7 +500,9 @@
         monthly: monthlySales(cat), normal2017: mean(y2017), waterfall: waterfall,
         trust: topT && botT ? { top: num(topT.pass_rate_2018_pct), bottom: num(botT.pass_rate_2018_pct) } : null
       },
+      segments: segments(), drivers: drivers(),
       pm: {
+        marketCourier: mk ? num(mk.late_delivery_rate) * 100 : null,
         bigFix: bigFix, riskNext: hasForecast ? sum(sellers, function(s) { return s.expected; }) : null,
         drops: drops, slipping: slipping, wrong: wrongList, callList: callList, courier: courier
       },
@@ -456,6 +516,38 @@
     };
   }
 
+  /** Seller segments P1-P3 (engine_persona_summary). */
+  function segments() {
+    return tab('personaSummary').map(function(p) {
+      return { name: p.persona_tier || p.persona, playbook: String(p.playbook || '').replace(/^Focus:\s*/, ''), sellers: num(p.sellers), avgPhs: num(p.avg_phs),
+        pass: num(p.pass_rate_pct), share: num(p.gmv_share_pct), dims: DIMS.map(function(d) { return num(p[d]); }) };
+    });
+  }
+  var DRIVER_NAME = { dim_speed: 'Dispatch speed score', breach_rate_6m: 'Breaches in last 6 months', negative_review_rate: 'Negative review rate', phs: 'Current health score',
+    n_breaches: 'Number of rules broken now', neg_3m: 'Negative reviews (3-month)', breach_rate_3m: 'Breaches in last 3 months', dim_cx: 'Customer experience score',
+    tenure: 'Months on the marketplace', disp_3m: 'Dispatch days (3-month)', dim_fulfillment: 'Fulfilment score', dim_price: 'Price score', dim_consistency: 'Consistency score' };
+  /** Top risk drivers of a next-month breach (engine_risk_drivers). */
+  function drivers() {
+    return tab('drivers').map(function(r) { return { key: r.feature, name: DRIVER_NAME[r.feature] || r.feature, coef: num(r.std_coefficient) }; });
+  }
+  /** Proof & Methods + Insights pages: everything straight from the engine_* tabs. */
+  function proof() {
+    var hyp = tab('hypothesesAll').map(function(h) {
+      var b = num(h.beta), se = num(h.se_clustered), rate = /rate|share/.test(h.key_variable || ''), k = rate ? 0.1 : 1;
+      return { name: h.hypothesis, outcome: h.outcome, variable: h.key_variable, beta: b, lo: b - 1.96 * se, hi: b + 1.96 * se, scale: k,
+        unit: rate ? 'per +10 pp' : (h.key_variable === 'km_1000' ? 'per +1,000 km' : 'per +1 day'), t: num(h.t_stat), p: num(h.p_value),
+        n: num(h.n), sellers: num(h.sellers), result: h.result, plain: h.effect_plain };
+    });
+    var byGroup = tab('hypotheses').map(function(g) {
+      var b = num(g.beta_late_dispatch_total), t = num(g.t_stat), se = t ? Math.abs(b / t) : null;
+      return { name: g.peer_group, beta: b, lo: se != null ? b - 1.96 * se : null, hi: se != null ? b + 1.96 * se : null, p: num(g.p_value), n: num(g.n), sig: bool(g.significant) };
+    });
+    return { checks: tab('summary'), backtest: tab('backtest'), tests: tab('backtestTests'), baseline: tab('baseline'), ew: tab('earlyWarning'),
+      drivers: drivers(), hyp: hyp, byGroup: byGroup, stability: tab('stability'), sensitivity: tab('sensitivity'), silhouette: tab('silhouette'),
+      anomaly: tab('anomaly')[0] || null, calibration: tab('calibration') };
+  }
+  function insightsList() { return tab('insights'); }
+
   /** "Behind the numbers": the engine's own validation, straight from the sheet. */
   function validation() {
     var ew = tab('earlyWarning'), sil = tab('silhouette').filter(function(r) { return bool(r.selected); })[0];
@@ -466,7 +558,7 @@
   }
 
   window.PSPA_DATA = {
-    persona: persona, validation: validation, standards: STD,
+    persona: persona, validation: validation, standards: STD, proof: proof, insightsList: insightsList, segments: segments,
     weights: function() { return WTS.slice(); }, defaultWeights: function() { return DEFAULT_W.slice(); },
     setWeights: function(w) { WTS = w.slice(); }, dimNames: DIM_NAMES,
     hasOps: function() { return !!(RAW && RAW.v3); }, opsMonth: function() { return IDX.v3Month; },

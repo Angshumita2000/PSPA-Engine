@@ -20,13 +20,16 @@
     user: CFG.DEMO_MODE ? store.get('user', '') : (who ? who.email : ''),
     role: CFG.DEMO_MODE ? 'exec' : (who ? who.role : ''),
     name: who ? who.name : '',
+    owner: !!(who && who.admin),
     currency: store.get('currency', CFG.CURRENCY_DEFAULT || 'INR'),
     month: '', category: '', actFilter: 'all',
     persona: store.get('persona', CFG.PERSONA_DEFAULT || 'exec'),
     focus: '', tile: '', weightsOpen: false, callAll: false, pairQ: ''
   };
   /** Executives are admins (all tabs + Users). Partner and procurement see only their own view. */
+  /** Executives get the full dashboard. Only the site owner (ADMIN_EMAILS) manages users. */
   function isAdmin() { return S.role === 'exec'; }
+  function isOwner() { return !!S.owner; }
   function lockPersona() { if (S.role && !isAdmin()) S.persona = S.role; }
   lockPersona();
 
@@ -167,10 +170,11 @@
   function handleAuth(res) {
     if (!res || !res.ok) { showAuthErr((res && (res.reason || res.error)) || 'network'); return; }
     if (res.session) API.setSession(res.session);
-    S.user = res.user.email; S.role = res.user.role; S.name = res.user.name || '';
+    S.user = res.user.email; S.role = res.user.role; S.name = res.user.name || ''; S.owner = !!res.user.admin;
     if (CFG.DEMO_MODE) store.set('user', S.user);
     S.persona = isAdmin() ? (store.get('persona', 'exec')) : S.role; lockPersona(); store.set('persona', S.persona);
-    location.hash = '#/overview';
+    var next = ''; try { next = sessionStorage.getItem('pspa_next') || ''; sessionStorage.removeItem('pspa_next'); } catch (x) {}
+    location.hash = '#/' + (next && canOpen(next) ? next : 'overview');
   }
 
   /* ------------------------------------------------- request access ------- */
@@ -231,12 +235,15 @@
     { id: 'overview', label: 'Overview', emo: '📊' },
     { id: 'sellers', label: 'Seller health', emo: '🩺', admin: true },
     { id: 'categories', label: 'Categories', emo: '🗂️', admin: true },
-    { id: 'users', label: 'Users & access', emo: '🔐', admin: true }
+    { id: 'insights', label: 'Insights', emo: '💡' },
+    { id: 'proof', label: 'Proof & methods', emo: '🔬' },
+    { id: 'users', label: 'Users & access', emo: '🔐', owner: true }
   ];
-  function tabsFor() { return ALL_TABS.filter(function(t) { return isAdmin() || !t.admin; }); }
-  function canOpen(view) { return isAdmin() || ['overview', 'account', 'consult', 'feedback'].indexOf(view) >= 0; }
+  function tabsFor() { return ALL_TABS.filter(function(t) { return t.owner ? isOwner() : (isAdmin() || !t.admin); }); }
+  function canOpen(view) { if (view === 'users') return isOwner(); return isAdmin() || ['overview', 'insights', 'proof', 'settings', 'account', 'consult', 'feedback'].indexOf(view) >= 0; }
   var LINKS = [
     { id: 'account', label: 'Account', emo: '👤' },
+    { id: 'settings', label: 'Settings', emo: '⚙️' },
     { id: 'consult', label: 'Consult us', emo: '💬' },
     { id: 'feedback', label: 'Feedback', emo: '📝' }
   ];
@@ -246,7 +253,7 @@
   S.view = 'overview';
 
   async function viewApp(view) {
-    if (!S.user) { location.hash = '#/signin'; return; }
+    if (!S.user) { try { sessionStorage.setItem('pspa_next', view); } catch (x) {} location.hash = '#/signin'; return; }
     if (!canOpen(view)) { location.hash = '#/overview'; return; }
     if (!isAdmin()) S.vendor = '';
     stopSplash();
@@ -298,7 +305,7 @@
       '</div>' +
       '<div class="sb-sec"><div class="label">Display</div>' +
         '<div class="row" style="gap:8px"><div class="seg" role="group" aria-label="Currency"><button type="button" data-cur="INR" aria-pressed="' + (S.currency === 'INR') + '">₹ INR</button><button type="button" data-cur="USD" aria-pressed="' + (S.currency === 'USD') + '">$ USD</button></div>' +
-        '<button class="icon-btn" id="themeBtn" type="button"><span class="emo" aria-hidden="true">' + (theme() === 'dark' ? '☀️' : '🌙') + '</span>' + (theme() === 'dark' ? 'Light' : 'Dark') + '</button></div></div>' +
+        '</div></div>' +
       '<nav class="sb-sec sb-links" aria-label="Account and support">' + LINKS.map(function(t) {
         return '<a href="#/' + t.id + '" class="sb-link' + (S.view === t.id ? ' on' : '') + '"><span class="emo" aria-hidden="true">' + t.emo + '</span>' + t.label + '</a>';
       }).join('') + '<a href="#/welcome" class="sb-link"><span class="emo" aria-hidden="true">🏛️</span>The story</a><button class="sb-link" id="askBtn" type="button"><span class="emo" aria-hidden="true">✨</span>Ask ' + e(CFG.AI_NAME || 'Stella') + '</button></nav>' +
@@ -324,7 +331,7 @@
     $$('[data-status]', sb).forEach(function(b) { b.addEventListener('click', function() { S.status = b.dataset.status; rerender(); }); });
     var rs = $('#fReset'); if (rs) rs.addEventListener('click', function() { S.category = ''; S.vendor = ''; S.status = 'all'; S.month = D.latest(); rerender(); });
     $$('[data-cur]', sb).forEach(function(b) { b.addEventListener('click', function() { S.currency = b.dataset.cur; store.set('currency', S.currency); rerender(); }); });
-    $('#themeBtn').addEventListener('click', function() { setTheme(theme() === 'dark' ? 'light' : 'dark'); rerender(); });
+
     $('#askBtn').addEventListener('click', function() { closeSidebar(); if (window.PSPA_AGENT) window.PSPA_AGENT.open(); });
     $('#sbSignOut').addEventListener('click', signOut);
     $$('.sb-link[href]', sb).forEach(function(a) { a.addEventListener('click', closeSidebar); });
@@ -344,8 +351,9 @@
   function renderView() {
     var v = $('#view'); if (!v) return;
     ({ overview: S.vendor ? viewVendor : PV.render, sellers: viewSellers, categories: viewCategories,
-       account: viewAccount, consult: viewConsultIn, feedback: viewFeedback, users: viewUsers })[S.view](v);
-    document.title = 'PSPA · ' + ({ overview: 'Overview', sellers: 'Seller health', categories: 'Categories', account: 'Account', consult: 'Consult us', feedback: 'Feedback', users: 'Users & access' })[S.view];
+       account: viewAccount, consult: viewConsultIn, feedback: viewFeedback, users: viewUsers, settings: viewSettings,
+       insights: PAGES.insights, proof: PAGES.proof })[S.view](v);
+    document.title = 'PSPA · ' + ({ overview: 'Overview', sellers: 'Seller health', categories: 'Categories', account: 'Account', consult: 'Consult us', feedback: 'Feedback', users: 'Users & access', settings: 'Settings', insights: 'Insights', proof: 'Proof & methods' })[S.view];
     if (window.PSPA_AGENT) window.PSPA_AGENT.mount();
   }
   function filterChips() {
@@ -379,7 +387,7 @@
         '<div class="insights">' + snap.insights.map(insightHtml).join('') + '</div></section>' +
       '<section class="section split reveal" style="--i:4">' +
         '<div><div class="section-h"><div><div class="label">Trend</div><h2>Healthy sales vs sellers passing</h2></div><div class="legend"><span><i></i>Healthy sales share</span><span><i class="d"></i>Sellers meeting standards</span></div></div>' +
-          '<div class="chart" id="trendChart"></div><p class="fine">Dashed red = ' + CFG.NORTH_STAR_TARGET + '% target.</p></div>' +
+          '<div class="chart" id="trendChart"></div><p class="fine">Dashed line = ' + CFG.NORTH_STAR_TARGET + '% target.</p></div>' +
         '<div><div class="section-h"><div><div class="label">Act now</div><h2>Top sellers to call</h2></div><a class="btn-text btn" href="#/sellers">See all →</a></div>' +
           '<div id="topList"></div></div>' +
       '</section>';
@@ -422,7 +430,8 @@
     v.innerHTML =
       '<div class="page-title reveal"><div><div class="label">Vendor scorecard · ' + e(s.category) + ' · ' + D.labelMonth(S.month) + '</div>' +
         '<h1 class="mono-h">' + e(s.id) + ' <span class="status ' + s.status + '" style="font:500 15px var(--sans);vertical-align:middle">' + e(s.statusLabel) + '</span></h1>' +
-        '<p>Scorecards below are for this seller only. <button class="btn-text btn" id="clearVendor" type="button">Back to all sellers</button></p></div></div>' +
+        '<p>Scorecards below are for this seller only. <button class="btn-text btn" id="clearVendor" type="button">Back to all sellers</button></p>' +
+        '<div style="margin-top:10px">' + PV.confBadge(s, true) + (s.why && s.why.length ? '<span class="why"><b>Why flagged:</b> ' + e(s.why.join(' · ')) + '</span>' : '') + '</div></div></div>' +
       '<section class="north reveal" style="--i:1" aria-label="Seller health score"><div>' +
         '<div class="label">Seller health score · 3 months</div><div class="big num">' + (s.phs3 == null ? NA : s.phs3.toFixed(0)) + '<span class="of">/100</span></div>' +
         '<div>' + deltaPill(d, 'pts vs ' + (sv.prevMonth ? D.labelMonth(sv.prevMonth) : 'last month')) +
@@ -439,7 +448,7 @@
       '<section class="section split reveal" style="--i:4"><div><div class="section-h"><div><div class="label">Health dimensions</div><h2>Where it stands</h2></div></div>' +
         s.dims.map(function(val, i) {
           return '<div class="dimrow"><span' + (i === s.weakest ? ' style="color:var(--bad)"' : '') + '>' + e(s.dimNames[i]) + '</span><div class="dimbar"><i style="width:' + (val || 0) + '%"></i>' + (s.catDims[i] != null ? '<b style="left:' + s.catDims[i] + '%"></b>' : '') + '</div><span class="num dim">' + (val == null ? NA : val.toFixed(0)) + '</span></div>';
-        }).join('') + '<p class="fine">Bar = seller · red tick = category average</p></div>' +
+        }).join('') + '<p class="fine">Bar = seller · tick = category average</p></div>' +
         '<div><div class="section-h"><div><div class="label">Same category</div><h2>Other sellers to watch</h2></div></div>' +
         (sv.peers.length ? '<ul class="plain">' + sv.peers.map(function(x) {
           return '<li><button type="button" class="rowbtn" data-sid="' + e(x.fullId) + '"><span class="mono">' + e(x.id) + '</span><span class="status ' + x.status + '">' + e(x.statusLabel) + '</span><span class="muted grow">' + e(x.mainIssue) + '</span><span class="num">' + money(x.gmv3, true) + '</span></button></li>';
@@ -525,13 +534,13 @@
   }
 
   /* ------------------------------------------------ users & access (admin) -- */
-  var ROLE_OPTS = [['exec', 'Executive / VP (admin)'], ['partner', 'Partner manager'], ['procurement', 'Procurement lead']];
+  var ROLE_OPTS = [['exec', 'Executive / VP'], ['partner', 'Partner manager'], ['procurement', 'Procurement lead']];
   function roleSelect(cur, email) {
     return '<select class="input input-sm" data-role-for="' + e(email) + '" aria-label="Role for ' + e(email) + '">' + ROLE_OPTS.map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
   }
   function viewUsers(v) {
-    if (!isAdmin()) { location.hash = '#/overview'; return; }
-    v.innerHTML = '<div class="page-title reveal"><div><div class="label">Admin · Executive / VP</div><h1>Users &amp; access</h1>' +
+    if (!isOwner()) { location.hash = '#/overview'; return; }
+    v.innerHTML = '<div class="page-title reveal"><div><div class="label">Admin · site owner only</div><h1>Users &amp; access</h1>' +
       '<p>See who has access, approve waiting requests and change the one view each person can open. Changes are saved to the private access list.</p></div>' +
       '<button class="btn" id="usersReload" type="button">Refresh</button></div><div id="usersBox" class="reveal" style="--i:1"><p class="muted">Loading users…</p></div>';
     $('#usersReload').addEventListener('click', function() { loadUsers(); });
@@ -541,7 +550,7 @@
     var box = $('#usersBox'); if (!box) return;
     if (CFG.DEMO_MODE || !API.configured()) { box.innerHTML = '<p class="na-block">Data not available: the backend isn’t connected yet, so the user list can’t be shown. See backend/SETUP.md.</p>'; return; }
     var r = await API.api('admin.list');
-    if (!r.ok) { box.innerHTML = '<p class="na-block">Data not available: ' + e(r.error === 'forbidden' ? 'only Executive / VP admins can see users.' : 'the user list could not be loaded.') + '</p>'; return; }
+    if (!r.ok) { box.innerHTML = '<p class="na-block">Data not available: ' + e(r.error === 'forbidden' ? 'only the site owner (admin) can manage users.' : 'the user list could not be loaded.') + '</p>'; return; }
     var pending = r.requests.filter(function(q) { return /^pending/i.test(q.status || 'Pending'); });
     var fmt = function(d) { return d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Need more info'; };
     box.innerHTML =
@@ -561,7 +570,7 @@
               '<td class="actions"><button class="btn btn-sm" data-act="save" data-email="' + e(a.email) + '" type="button">Save role</button>' +
               (me ? '' : '<button class="btn btn-sm" data-act="' + (on ? 'Blocked' : 'Approved') + '" data-email="' + e(a.email) + '" type="button">' + (on ? 'Remove access' : 'Restore') + '</button>') + '</td></tr>';
           }).join('') + '</tbody></table></div>' : '<p class="muted">Data not available: nobody is on the allow-list yet.</p>') +
-        '<p class="fine">Executive / VP = admin (all views + this page). Partner manager and Procurement lead see only their own view.</p></section>';
+        '<p class="fine">Executive / VP sees every dashboard view. Partner manager and Procurement lead see their own view, Insights and Proof &amp; methods. Only you (the admin in ADMIN_EMAILS) can open this page.</p></section>';
     $$('[data-act]', box).forEach(function(b) {
       b.addEventListener('click', async function() {
         var email = b.dataset.email, sel = $('[data-role-for="' + email.replace(/"/g, '') + '"]', box);
@@ -573,6 +582,24 @@
         loadUsers();
       });
     });
+  }
+
+  /* ------------------------------------------------------------- settings -- */
+  function viewSettings(v) {
+    var w = D.weights(), dw = D.defaultWeights(), custom = w.join() !== dw.join();
+    v.innerHTML = '<div class="page-title reveal"><div><div class="label">Settings</div><h1>Settings</h1><p>Saved on this device.</p></div></div>' +
+      '<div class="narrow stack reveal" style="--i:1">' +
+        '<div class="setrow"><div><b>Theme</b><p class="fine">Light or dark. Charts switch palette too.</p></div>' +
+          '<div class="seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (theme() !== 'dark') + '">☀️ Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (theme() === 'dark') + '">🌙 Dark</button></div></div>' +
+        '<div class="setrow"><div><b>Currency</b><p class="fine">Data is in Brazilian reais, shown as ₹ or $ (' + e(CFG.RATES_NOTE) + ').</p></div>' +
+          '<div class="seg" role="group" aria-label="Currency"><button type="button" data-cur-set="INR" aria-pressed="' + (S.currency === 'INR') + '">₹ INR</button><button type="button" data-cur-set="USD" aria-pressed="' + (S.currency === 'USD') + '">$ USD</button></div></div>' +
+        '<div class="setrow"><div><b>Health score weights</b><p class="fine">' + (custom ? 'Custom: ' + w.join(' / ') : 'Engine defaults: ' + dw.join(' / ')) + ' (customer experience / fulfilment / speed / price / consistency). Change them on the Overview with “Test different PHS priorities”.</p></div>' +
+          (custom ? '<button class="btn" id="wResetSet" type="button">Reset</button>' : '<a class="btn" href="#/overview">Open Overview</a>') + '</div>' +
+        '<div class="setrow"><div><b>Signed in as</b><p class="fine">' + e(S.user) + ' · ' + e(roleLabel()) + '</p></div><a class="btn" href="#/account">Account</a></div>' +
+      '</div>';
+    $$('[data-theme-set]', v).forEach(function(b) { b.addEventListener('click', function() { setTheme(b.dataset.themeSet); rerender(); }); });
+    $$('[data-cur-set]', v).forEach(function(b) { b.addEventListener('click', function() { S.currency = b.dataset.curSet; store.set('currency', S.currency); rerender(); }); });
+    var wr = $('#wResetSet'); if (wr) wr.addEventListener('click', function() { D.setWeights(dw); store.set('weights', null); rerender(); toast('Weights reset to engine defaults'); });
   }
 
   /* -------------------------------------------------- account / support ---- */
@@ -587,9 +614,9 @@
         '<div class="row"><button class="btn btn-primary" id="signOut2" type="button">Sign out</button><a class="btn" href="#/feedback">Send feedback</a></div></div>';
     $('#signOut2').addEventListener('click', signOut);
   }
-  function roleLabel() { return { exec: 'Executive / VP · admin', partner: 'Partner manager', procurement: 'Procurement lead' }[S.role] || 'Viewer'; }
+  function roleLabel() { return ({ exec: 'Executive / VP', partner: 'Partner manager', procurement: 'Procurement lead' }[S.role] || 'Viewer') + (isOwner() ? ' · admin' : ''); }
   function signOut() {
-    S.user = ''; S.role = ''; S.vendor = ''; store.set('user', null); API.setSession('');
+    S.user = ''; S.role = ''; S.owner = false; S.vendor = ''; store.set('user', null); API.setSession('');
     if (window.PSPA_AGENT) window.PSPA_AGENT.unmount();
     app.innerHTML = ''; location.hash = '#/signin';
   }
@@ -646,6 +673,9 @@
 
   /* -------------------------------------------------------------- charts -- */
   function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+  /** Chart colours: one softer, stakeholder-friendly palette (see --viz-* in app.css). */
+  var VIZ = { '--chart-1': '--viz-1', '--chart-2': '--viz-2', '--accent': '--viz-neg', '--good': '--viz-pos', '--bad': '--viz-neg', '--warn': '--viz-warn', '--info': '--viz-info', '--band': '--viz-band', '--target': '--viz-target' };
+  function vz(v) { return css(VIZ[v] || v); }
   /** Empty chart frame (axes + message) so a chart never disappears. */
   function emptyChart(node, h, msg) {
     if (!node) return;
@@ -668,20 +698,20 @@
     var y = function(v) { return H - P.b - (v - lo) / (hi - lo) * (H - P.t - P.b); };
     var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + e(opts.label) + '">';
     var y18 = pts.map(function(p) { return p.m; }).indexOf('2018-01');
-    if (opts.axis && y18 > 0) s += '<rect x="' + x(y18) + '" y="' + P.t + '" width="' + (x(pts.length - 1) - x(y18)) + '" height="' + (H - P.t - P.b) + '" fill="' + css('--band') + '"/>';
+    if (opts.axis && y18 > 0) s += '<rect x="' + x(y18) + '" y="' + P.t + '" width="' + (x(pts.length - 1) - x(y18)) + '" height="' + (H - P.t - P.b) + '" fill="' + vz('--band') + '"/>';
     if (opts.axis) for (var k = 0; k <= 4; k++) { var v = lo + (hi - lo) * k / 4; s += '<line class="grid" x1="' + P.l + '" x2="' + (W - P.r) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (P.l - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + Math.round(v) + (opts.unit == null ? '%' : opts.unit) + '</text>'; }
     if (opts.axis) { var step = Math.ceil(pts.length / 8); pts.forEach(function(p, i) { if (i % step === 0 || i === pts.length - 1) s += '<text x="' + x(i) + '" y="' + (H - 6) + '" text-anchor="middle">' + D.labelMonth(p.m).replace(' 20', ' ’') + '</text>'; }); }
-    if (opts.target != null) s += '<line x1="' + P.l + '" x2="' + (W - P.r) + '" y1="' + y(opts.target) + '" y2="' + y(opts.target) + '" stroke="' + css('--accent') + '" stroke-dasharray="4 4" stroke-width="1"/>';
+    if (opts.target != null) s += '<line x1="' + P.l + '" x2="' + (W - P.r) + '" y1="' + y(opts.target) + '" y2="' + y(opts.target) + '" stroke="' + vz('--target') + '" stroke-dasharray="5 4" stroke-width="1"/>';
     var mi = pts.map(function(p) { return p.m; }).indexOf(opts.mark);
-    if (mi >= 0) s += '<line x1="' + x(mi) + '" x2="' + x(mi) + '" y1="' + P.t + '" y2="' + (H - P.b) + '" stroke="' + css('--ink-3') + '" stroke-width="1"/>';
+    if (mi >= 0) s += '<line x1="' + x(mi) + '" x2="' + x(mi) + '" y1="' + P.t + '" y2="' + (H - P.b) + '" stroke="' + vz('--ink-3') + '" stroke-width="1"/>';
     opts.series.forEach(function(se) {
       var p2 = []; pts.forEach(function(p, i) { if (p[se.key] != null) p2.push([x(i), y(p[se.key])]); });
       if (p2.length < 2) return;
       var d = 'M' + p2.map(function(q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' L'), len = 0;
       for (var j = 1; j < p2.length; j++) len += Math.hypot(p2[j][0] - p2[j - 1][0], p2[j][1] - p2[j - 1][1]);
-      s += '<path class="' + (se.dash ? '' : 'draw') + '" style="--len:' + Math.ceil(len + 2) + '" d="' + d + '" fill="none" stroke="' + css(se.color) + '" stroke-width="' + (se.w || 2) + '"' + (se.dash ? ' stroke-dasharray="5 4"' : '') + ' stroke-linejoin="round" stroke-linecap="round"/>';
+      s += '<path class="' + (se.dash ? '' : 'draw') + '" style="--len:' + Math.ceil(len + 2) + '" d="' + d + '" fill="none" stroke="' + vz(se.color) + '" stroke-width="' + (se.w || 2) + '"' + (se.dash ? ' stroke-dasharray="5 4"' : '') + ' stroke-linejoin="round" stroke-linecap="round"/>';
     });
-    if (mi >= 0 && opts.series[0] && pts[mi][opts.series[0].key] != null) s += '<circle cx="' + x(mi) + '" cy="' + y(pts[mi][opts.series[0].key]) + '" r="4.5" fill="' + css('--accent') + '" stroke="' + css('--bg') + '" stroke-width="2"/>';
+    if (mi >= 0 && opts.series[0] && pts[mi][opts.series[0].key] != null) s += '<circle cx="' + x(mi) + '" cy="' + y(pts[mi][opts.series[0].key]) + '" r="4.5" fill="' + vz('--accent') + '" stroke="' + vz('--bg') + '" stroke-width="2"/>';
     // Hover targets
     if (opts.axis) pts.forEach(function(p, i) {
       s += '<rect x="' + (x(i) - (W / pts.length) / 2) + '" y="' + P.t + '" width="' + (W / pts.length) + '" height="' + (H - P.t - P.b) + '" fill="transparent" data-tip="' + e(opts.tip ? opts.tip(p) : D.labelMonth(p.m) + ' · healthy ' + pct(p.healthy) + ' · passing ' + pct(p.pass)) + '"/>';
@@ -726,7 +756,7 @@
           '<div><div class="label">Risk of breach next month</div><div class="v">' + (s.risk == null ? NA : s.risk.toFixed(0) + '%') + '</div></div>' +
           '<div><div class="label">Expected sales at risk</div><div class="v">' + (s.expected == null ? NA : money(s.expected, true)) + '</div></div>' +
         '</div>' +
-        '<div><div class="label" style="margin-bottom:8px">Five health dimensions · bar = seller, red tick = category average</div>' +
+        '<div><div class="label" style="margin-bottom:8px">Five health dimensions · bar = seller, tick = category average</div>' +
           s.dims.map(function(v, i) {
             return '<div class="dimrow"><span' + (i === s.weakest ? ' style="color:var(--bad)"' : '') + '>' + e(s.dimNames[i]) + '</span><div class="dimbar"><i style="width:' + (v || 0) + '%"></i>' + (s.catDims[i] != null ? '<b style="left:' + s.catDims[i] + '%"></b>' : '') + '</div><span class="num dim">' + (v == null ? NA : v.toFixed(0)) + '</span></div>';
           }).join('') + '</div>' +
@@ -749,14 +779,15 @@
     rerender(); window.scrollTo({ top: 0 });
   }
   var PV = window.PSPA_PERSONAS({
-    D: D, CFG: CFG, S: S, store: store, NA: NA, isAdmin: isAdmin, e: e, $: $, $$: $$, pct: pct, money: money, kpi: kpi, css: css,
+    D: D, CFG: CFG, S: S, store: store, NA: NA, isAdmin: isAdmin, e: e, $: $, $$: $$, pct: pct, money: money, kpi: kpi, css: vz, toast: toast,
     lineChart: lineChart, emptyChart: emptyChart, bindTips: bindTips, openDrawer: openDrawer, closeDrawer: closeDrawer,
     selectVendor: selectVendor, rerender: rerender, renderView: renderView, setPersona: setPersona
   });
+  var PAGES = window.PSPA_PAGES({ D: D, CFG: CFG, S: S, NA: NA, isAdmin: isAdmin, e: e, $: $, $$: $$, pct: pct, kpi: kpi, css: vz, bindTips: bindTips, openCard: PV.openCard, stellaSummary: PV.stellaSummary, emptyChart: emptyChart });
   if (window.PSPA_AGENT) window.PSPA_AGENT.init(function() {
     return { user: S.user, name: S.name, role: S.role, view: S.view, month: S.month, category: S.category, seller: S.vendor || S.focus || '', persona: S.persona, currency: S.currency };
   });
-  var APP_VIEWS = ['overview', 'sellers', 'categories', 'account', 'consult', 'feedback', 'users'];
+  var APP_VIEWS = ['overview', 'sellers', 'categories', 'account', 'consult', 'feedback', 'users', 'settings', 'insights', 'proof'];
   function route() {
     var h = location.hash.replace(/^#\/?/, '');
     if (h === 'dashboard') h = 'overview';

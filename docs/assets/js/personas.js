@@ -87,6 +87,64 @@ window.PSPA_PERSONAS = function(UI) {
       '<p class="fine" style="margin:0">PHS (0–100) compares each seller with others in its category. 50+ is healthy, 75+ is top tier.</p></div>');
   }
 
+  /* ------------------------------------------------- confidence / why ---- */
+  /** High / Medium / Low badge + order count; the defect-rate range shows how sure we are. */
+  function confBadge(s, withRange) {
+    var c = s.conf; if (!c) return '';
+    var orders = c.orders != null ? c.orders.toFixed(0) + ' orders' : 'orders: Need more info';
+    return '<span class="conf ' + e(c.level) + '" title="' + e(c.level + ' confidence · ' + orders) + '">' + e(c.level) + ' · ' + orders + '</span>' +
+      (withRange && c.defect != null ? '<div class="conf-line">Defect rate ' + c.defect.toFixed(0) + '% (likely ' + c.lo.toFixed(0) + '–' + c.hi.toFixed(0) + '%)' + (c.level === 'Low' ? ' · few orders, read with care' : '') + '</div>' : '');
+  }
+  function whyLine(s) { return s.why && s.why.length ? '<span class="why"><b>Why flagged:</b> ' + e(s.why.join(' · ')) + '</span>' : ''; }
+  var SHORT = ['Cust. exp.', 'Fulfilment', 'Speed', 'Price', 'Consistency'];
+  /** Seller segments P1-P3 (engine_persona_summary). */
+  function segmentsHtml(P, i) {
+    var segs = P.segments || [];
+    if (!segs.length) return '';
+    return '<section class="section reveal" style="--i:' + i + '"><div class="section-h"><div><div class="label">Seller segments</div><h2>Three kinds of sellers, three playbooks</h2>' +
+      '<p>Each seller is grouped by its five-area profile over the whole period. Profiles overlap, so treat segments as descriptive. <a class="go-link" href="#/proof">How segments were tested →</a></p></div></div>' +
+      '<div class="segs">' + segs.map(function(g) {
+        return '<article class="seg-card"><div class="label">' + e(String(g.name).split(':')[0]) + '</div><h3>' + e(String(g.name).split(':').slice(1).join(':').trim() || g.name) + '</h3>' +
+          '<div class="meta"><span class="share num">' + (g.share == null ? NA : g.share.toFixed(0) + '%') + '</span> of sales · ' + (g.sellers == null ? NA : g.sellers.toFixed(0)) + ' sellers · avg PHS ' + score(g.avgPhs) + ' · ' + (g.pass == null ? NA : g.pass.toFixed(0) + '% passing') + '</div>' +
+          g.dims.map(function(v, k) {
+            var col = v >= 55 ? 'var(--good)' : v < 40 ? 'var(--bad)' : 'var(--chart-1)';
+            return '<div class="hbar"><span class="hbar-l">' + SHORT[k] + '</span><div class="hbar-t"><i style="width:' + (v || 0) + '%;background:' + col + '"></i><b class="fifty"></b></div><span class="num">' + score(v) + '</span></div>';
+          }).join('') +
+          '<div class="play"><b>Playbook:</b> ' + e(g.playbook || 'Need more info') + '</div></article>';
+      }).join('') + '</div></section>';
+  }
+  /** Top risk drivers (engine_risk_drivers): what most predicts a breach next month. */
+  function driversHtml(P, i) {
+    var d = (P.drivers || []).slice(0, 6);
+    if (!d.length) return '';
+    var mx = Math.max.apply(null, d.map(function(x) { return Math.abs(x.coef || 0); }).concat([0.01]));
+    return '<section class="section reveal" style="--i:' + i + '"><div class="section-h"><div><div class="label">Early warning</div><h2>What predicts a breach next month?</h2>' +
+      '<p>From the engine’s early-warning model. These are the signals behind each “Why flagged” line in the call list. <a class="go-link" href="#/proof">Model accuracy →</a></p></div></div>' +
+      d.map(function(x) {
+        var up = x.coef > 0;
+        return '<div class="hbar"><span class="hbar-l">' + e(x.name) + '</span><div class="hbar-t"><i style="width:' + (Math.abs(x.coef) / mx * 100) + '%;background:' + (up ? 'var(--bad)' : 'var(--chart-1)') + '"></i></div>' +
+          '<span class="num">' + (up ? '↑ risk' : '↓ risk') + '</span></div>';
+      }).join('') + '<p class="fine">Bar length = strength of the signal (standardised coefficient). ↑ risk: higher values make a breach more likely; ↓ risk: higher values make it less likely.</p></section>';
+  }
+  /** “AI summary”: ask Stella to summarise this page in a few lines. */
+  function stellaSummary(page) {
+    return '<div class="stella-sum reveal"><p><b>Want the short version?</b> Stella can summarise this page from the same data, in plain English.</p>' +
+      '<button type="button" class="btn" data-stella-sum="' + e(page) + '">✦ Summarise with Stella</button></div>';
+  }
+  function bindStella(root) {
+    $$('[data-stella-sum]', root).forEach(function(b) {
+      b.addEventListener('click', function() {
+        var page = b.dataset.stellaSum;
+        var q = { exec: 'Summarise how our seller base is doing this month: health, sales at risk, what to act on first.',
+          partner: 'Summarise who I should call this week and why, in 4 short bullet points.',
+          procurement: 'Summarise which vendors we should renegotiate with or replace, and which categories need backups.',
+          insights: 'Summarise the most important findings and what we should do about them.',
+          proof: 'Summarise why the health score can be trusted, including where it is weaker than the defect rate alone.' }[page] || 'Summarise this page.';
+        if (window.PSPA_AGENT) { window.PSPA_AGENT.open(); window.PSPA_AGENT.ask(q); }
+      });
+    });
+  }
+
   /* ------------------------------------------------------- summary card -- */
   /** ≤ 80 words: verdict · biggest strength · main issue · next step. */
   function card(s) {
@@ -102,14 +160,16 @@ window.PSPA_PERSONAS = function(UI) {
         '<dt>Verdict</dt><dd><b>' + e(t.name) + '</b> · PHS ' + score(s.phs3) + ' · ' + e(s.statusLabel.toLowerCase()) + '</dd>' +
         '<dt>Biggest strength</dt><dd>' + (best != null ? e(s.dimNames[best]) + ' ' + score(s.dims[best]) + ' vs ' + score(s.catDims[best]) + ' category' : NA) + '</dd>' +
         '<dt>Main issue</dt><dd>' + e(issue) + '</dd>' +
-        '<dt>Next step</dt><dd>' + e(NEXT[s.tile] || NEXT.coach) + '</dd>' +
+        '<dt>Next step</dt><dd>' + e(NEXT[s.tile] || NEXT.coach) + (s.playbook ? '<br><span class="fine">Segment ' + e(String(s.persona || '').split(':')[0]) + ': ' + e(String(s.playbook).replace(/^Focus:\s*/, '')) + '</span>' : '') + '</dd>' +
+        '<dt>Confidence</dt><dd>' + (s.conf ? confBadge(s, true) : 'Need more info') + '</dd>' +
+        (s.why && s.why.length ? '<dt>Why flagged</dt><dd>' + e(s.why.join(' · ')) + '</dd>' : '') +
       '</dl></div>';
   }
   function openCard(id) {
     var s = D.sellerDetail(id, S.month); if (!s) return;
     UI.openDrawer('<div class="drawer-h"><div style="flex:1"><div class="label">Seller summary · ' + D.labelMonth(S.month) + '</div><h2 id="drTitle" style="font-family:var(--mono);font-size:24px">' + e(s.id) + '</h2></div><button class="btn btn-text" data-close type="button">Close ✕</button></div>' +
       '<div class="drawer-b">' + card(s) +
-      (s.ops ? '<div class="facts"><div><div class="label">Late shipping</div><div class="v">' + pct(s.ops.lateDisp) + '</div></div><div><div class="label">Courier late</div><div class="v">' + pct(s.ops.carrierLate) + '</div></div>' +
+      (s.ops ? '<div class="facts"><div><div class="label">Late shipping</div><div class="v">' + pct(s.ops.lateDisp) + '</div></div><div><div class="label">' + (s.ops.carrierLate != null ? 'Courier late' : 'Days to ship') + '</div><div class="v">' + (s.ops.carrierLate != null ? pct(s.ops.carrierLate) : (s.ops.dispDays == null ? NA : s.ops.dispDays.toFixed(1) + ' d')) + '</div></div>' +
         '<div><div class="label">Bad reviews</div><div class="v">' + pct(s.ops.negRev) + '</div></div><div><div class="label">Avg rating</div><div class="v">' + (s.ops.avgReview == null ? NA : s.ops.avgReview.toFixed(2) + '★') + '</div></div></div>' : '') +
       (UI.isAdmin() ? '<div class="row"><button class="btn btn-primary" id="fullCard" type="button">Open full scorecard →</button></div>' : '') + '</div>');
     var fc = $('#fullCard'); if (fc) fc.addEventListener('click', function() { UI.closeDrawer(); UI.selectVendor(id); });
@@ -136,17 +196,18 @@ window.PSPA_PERSONAS = function(UI) {
         }).join('') + '</div>' +
         '<p class="fine coachnote">+ ' + X.tiles.coach.n + ' Coach sellers (' + money(X.tiles.coach.gmv3, true) + '): passing every rule but PHS under 50.' +
           (X.tiles.coach.n ? ' <button type="button" class="btn btn-text" data-tile="coach">Show</button>' : '') + '</p>' +
-        '<div id="tileList"></div></section>' +
+        '<div id="tileList"></div>' + (UI.isAdmin() ? '<p class="fine"><a class="go-link" href="#/sellers">See every seller in Seller health →</a> · <a class="go-link" href="#/insights">Key insights →</a></p>' : '') + '</section>' +
       '<section class="section split reveal" style="--i:4">' +
         '<div><div class="section-h"><div><div class="label">Trend</div><h2>Are our sellers getting better or worse?</h2></div>' +
           '<div class="legend"><span><i class="sq" style="background:var(--chart-1)"></i>Healthy sales</span><span><i class="sq" style="background:var(--accent)"></i>At-risk sales</span></div></div>' +
-          '<div class="chart" id="stackChart"></div><p class="fine">Dashed = 2017 normal (' + pct(X.normal2017, 0) + ' of sales healthy). Shaded = Feb–Mar 2018 carrier disruption.</p></div>' +
+          '<div class="chart" id="stackChart"></div><p class="fine">Dashed sand line = 2017 normal (' + pct(X.normal2017, 0) + ' of sales healthy). Shaded = Feb–Mar 2018 carrier disruption.</p></div>' +
         '<div><div class="section-h"><div><div class="label">Impact</div><h2>What if we fixed just our top 10 risky sellers?</h2></div></div>' +
           '<div class="chart" id="wfChart"></div>' +
           (wf ? '<p class="fine">Biggest wins first: ' + wf.top5ids.map(function(s) { return '<button type="button" class="linkid" data-card="' + e(s.fullId) + '">' + e(s.id) + '</button>'; }).join(' ') + '</p>' : '') + '</div>' +
       '</section>');
     $$('[data-tile]', v).forEach(function(b) { b.addEventListener('click', function() { S.tile = S.tile === b.dataset.tile ? '' : b.dataset.tile; tileList(X); $$('.tile', v).forEach(function(t) { t.setAttribute('aria-pressed', t.dataset.tile === S.tile); }); }); });
     tileList(X);
+    v.insertAdjacentHTML('beforeend', segmentsHtml(P, 5));
     stackChart($('#stackChart'), X.monthly, { normal: X.normal2017, mark: P.month });
     waterfall($('#wfChart'), wf);
     bindCards(v);
@@ -188,16 +249,19 @@ window.PSPA_PERSONAS = function(UI) {
               '<div class="hbar-t"><i style="width:' + (val || 0) + '%;background:' + (low ? 'var(--bad)' : 'var(--chart-1)') + '"></i>' +
               (c != null ? '<b class="cat" style="left:' + c + '%" title="Category average ' + c.toFixed(0) + '"></b>' : '') + '<b class="fifty"></b></div>' +
               '<span class="num">' + score(val) + '<span class="dim"> / ' + score(c) + '</span></span></div>';
-          }).join('') + '<p class="fine">Bar = seller · red tick = same-category average · dashed = typical seller (50).</p>' : '<p class="na-block">Data not available: no sellers for this month and filter.</p>') + '</div>' +
+          }).join('') + '<p class="fine">Bar = seller · tick = same-category average · dashed = typical seller (50).</p>' : '<p class="na-block">Data not available: no sellers for this month and filter.</p>') + '</div>' +
         '<div><div class="section-h"><div><div class="label">Summary card</div><h2>The short version</h2></div></div>' + (f ? card(f) : '<p class="na-block">Data not available.</p>') + '</div>' +
       '</section>' +
       '<section class="section split reveal" style="--i:4">' +
         '<div><div class="section-h"><div><div class="label">Fairness</div><h2>Is it the seller’s fault or the courier’s?</h2></div>' +
           '<div class="legend"><span><i></i>Late packing (seller)</span><span><i class="d"></i>Late delivery (courier)</span></div></div>' +
           '<div class="chart" id="courierChart"></div>' +
-          '<p class="fine">Marketplace, by month. Dashed red = 18% late-shipping limit: above it, the seller is responsible.</p>' +
-          (f && f.ops ? '<p class="verdict">' + e(f.id) + ': late packing <b>' + pct(f.ops.lateDisp) + '</b>, courier late <b>' + pct(f.ops.carrierLate) + '</b> → ' +
-            (f.ops.lateDisp > 18 ? 'the seller’s responsibility.' : f.ops.carrierLate > f.ops.lateDisp ? 'mostly the courier; don’t penalise the seller.' : 'within the limit.') + '</p>' : opsNote(P)) + '</div>' +
+          '<p class="fine">Marketplace, by month. Dashed line = 18% late-shipping limit: above it, the seller is responsible.</p>' +
+          (f && f.ops && f.ops.lateDisp != null ? (function() {
+            var cl = f.ops.carrierLate != null ? f.ops.carrierLate : M.marketCourier, own = f.ops.carrierLate != null;
+            return '<p class="verdict">' + e(f.id) + ': late packing <b>' + pct(f.ops.lateDisp) + '</b>, ' + (own ? 'courier late' : 'marketplace courier lateness') + ' <b>' + pct(cl) + '</b> → ' +
+              (f.ops.lateDisp > 18 ? 'the seller’s responsibility.' : cl != null && cl > f.ops.lateDisp ? 'mostly the courier; don’t penalise the seller.' : 'within the limit.') + '</p>';
+          })() : opsNote(P)) + '</div>' +
         '<div><div class="section-h"><div><div class="label">Root cause</div><h2>What goes wrong most often?</h2></div></div>' +
           M.wrong.map(function(w, i) {
             return '<div class="hbar"><span class="hbar-l">' + e(w.label) + '</span><div class="hbar-t"><i style="width:' + (w.n / maxWrong * 100) + '%;background:' + (i === 0 && w.n ? 'var(--accent)' : 'var(--chart-2)') + '"></i></div><span class="num">' + w.n + '</span></div>';
@@ -207,12 +271,12 @@ window.PSPA_PERSONAS = function(UI) {
         '<p>Ranked by sales at risk next month. Red values break a limit: defects > 33%, late shipping > 18%, bad reviews > 22%, cancels ≥ 2.</p></div></div>' +
         (list.length ? '<div class="table-wrap"><table class="table calls"><thead><tr><th>Seller</th><th>Category</th><th class="r">3-mo PHS</th><th>What went wrong</th><th>Real issue?</th><th>Trend</th><th>Next step</th><th>Last 6 months</th></tr></thead><tbody>' +
           list.map(function(s) {
-            return '<tr class="click" data-card="' + e(s.fullId) + '" tabindex="0"><td class="mono">' + e(s.id) + '</td><td>' + e(s.category) + '</td><td class="r num">' + score(s.phs3) + '</td>' +
+            return '<tr class="click" data-card="' + e(s.fullId) + '" tabindex="0"><td><span class="mono">' + e(s.id) + '</span> ' + confBadge(s, false) + whyLine(s) + '</td><td>' + e(s.category) + '</td><td class="r num">' + score(s.phs3) + '</td>' +
               '<td>' + wentWrong(s) + '</td><td>' + e(s.real) + '</td><td>' + e(s.trend || NA) + '</td><td>' + e((TILES[s.tile] || TILES.coach).name) + '</td><td>' + spark(s) + '</td></tr>';
           }).join('') + '</tbody></table></div>' +
           (M.callList.length > 12 ? '<p><button type="button" class="btn btn-text" id="callAll">' + (S.callAll ? 'Show top 12' : 'Show all ' + M.callList.length) + '</button></p>' : '') :
           '<p class="na-block">Data not available: nobody needs a call for this month and filter.</p>') +
-        '<p class="fine">Red dot = sudden drop alert.</p></section>');
+        '<p class="fine">Red dot = sudden drop alert. Badge = confidence (order volume); low-volume sellers are easy to over-read.</p></section>' + driversHtml(P, 6) + segmentsHtml(P, 7));
     $('#focusSel') && $('#focusSel').addEventListener('change', function() { S.focus = this.value; UI.renderView(); });
     var ca = $('#callAll'); if (ca) ca.addEventListener('click', function() { S.callAll = !S.callAll; UI.renderView(); });
     $$('tr[data-card]', v).forEach(function(r) { r.addEventListener('keydown', function(ev) { if (ev.key === 'Enter') openCard(r.dataset.card); }); });
@@ -244,9 +308,9 @@ window.PSPA_PERSONAS = function(UI) {
     v.insertAdjacentHTML('beforeend',
       '<section class="kpis reveal" style="--i:2" aria-label="Key metrics">' +
         kpi('Sales with weak vendors', money(R.weakSales, true), R.weakN + ' Replace / Review sellers · 3-mo sales') +
-        kpi('Costly or slow vendors', P.hasOps ? String(R.costly.length) + '<span class="of"> of ' + R.opsN + '</span>' : NA, P.hasOps ? 'Freight 50%+ over fair, or slow to ship' : D.labelMonth(P.opsMonth) + ' only') +
+        kpi('Costly or slow vendors', P.hasOps ? String(R.costly.length) + '<span class="of"> of ' + R.opsN + '</span>' : NA, P.hasOps ? 'Freight over 40% of sales, or slow to ship' : D.labelMonth(P.opsMonth) + ' only') +
         kpi('Sales tied to top 10% vendors', pct(R.top10Share, 0), R.topN + ' sellers · exposure if they leave') +
-        kpi('Avg. shipping cost index', R.avgFreight == null ? NA : R.avgFreight.toFixed(2) + '×', R.avgFreight == null ? D.labelMonth(P.opsMonth) + ' only' : '1.00× = fair freight for weight & distance') +
+        kpi('Avg. shipping cost vs sales', R.avgFreight == null ? NA : R.avgFreight.toFixed(1) + '%', R.avgFreight == null ? 'Need more info' : 'Freight as a share of sales, sales-weighted') +
       '</section>' +
       '<section class="section split reveal" style="--i:3">' +
         '<div><div class="section-h"><div><div class="label">Deal vs reliability</div><h2>Who gives us the best deal and reliability?</h2></div></div>' +
@@ -309,11 +373,11 @@ window.PSPA_PERSONAS = function(UI) {
     var trust = P.exec.trust;
     v.innerHTML = '<div class="page-title reveal"><div><div class="label">' + e(p.label) + ' · ' + e(D.labelMonth(P.month)) + ' · ' + e(S.category || 'All categories') + '</div>' +
         '<h1>' + e(p.q) + '</h1><p>' + P.cur.sellers + ' sellers scored. Click any seller for a short summary.</p></div>' +
-        (S.persona === 'exec' && trust ? '<aside class="trust"><span class="label">✓ Proven to work</span>Top 2017 sellers stayed healthy <b>' + trust.top.toFixed(0) + '%</b> of the time in 2018, vs. <b>' + trust.bottom.toFixed(0) + '%</b> for bottom sellers.</aside>' : '') +
+        (S.persona === 'exec' && trust ? '<aside class="trust"><span class="label">✓ Proven to work</span>Top 2017 sellers stayed healthy <b>' + trust.top.toFixed(0) + '%</b> of the time in 2018, vs. <b>' + trust.bottom.toFixed(0) + '%</b> for bottom sellers. <a class="go-link" href="#/proof">See the proof →</a></aside>' : '') +
       '</div>' + toolbar();
     ({ exec: viewExec, partner: viewPartner, procurement: viewProcurement })[p.id](v, P);
-    v.insertAdjacentHTML('beforeend', behind());
-    bindToolbar(v);
+    v.insertAdjacentHTML('beforeend', behind() + stellaSummary(p.id));
+    bindToolbar(v); bindStella(v);
   }
 
   /* ------------------------------------------------------------- charts -- */
@@ -364,25 +428,25 @@ window.PSPA_PERSONAS = function(UI) {
   }
   function quadChart(node, R) {
     var W = Math.max(320, node.clientWidth || 600), H = 300, Pd = { l: 40, r: 10, t: 26, b: 34 };
-    var xs = R.quad.map(function(s) { return s.ops.freight; }).sort(function(a, b) { return a - b; }), ys = R.quad.map(function(s) { return 100 - s.ops.lateDisp; }).sort(function(a, b) { return a - b; });
+    var xs = R.quad.map(function(s) { return s.ops.freightShare; }).sort(function(a, b) { return a - b; }), ys = R.quad.map(function(s) { return 100 - s.ops.lateDisp; }).sort(function(a, b) { return a - b; });
     var q = function(a, p) { return a[Math.min(a.length - 1, Math.floor(a.length * p))]; };
-    var x0 = Math.max(0, Math.floor(Math.min(q(xs, 0.02), R.avgCost - 0.2) * 10) / 10), x1 = Math.ceil(Math.max(q(xs, 0.97), R.avgCost + 0.2) * 10) / 10;
+    var x0 = Math.max(0, Math.floor(Math.min(q(xs, 0.02), R.avgCost - 5) / 5) * 5), x1 = Math.ceil(Math.max(q(xs, 0.97), R.avgCost + 5) / 5) * 5;
     var y0 = Math.max(0, Math.floor(Math.min(q(ys, 0.05), R.avgOnTime - 5) / 10) * 10), y1 = 100;
     var cl = function(v, a, b) { return Math.max(a, Math.min(b, v)); };
     var X = function(v) { return Pd.l + (cl(v, x0, x1) - x0) / (x1 - x0) * (W - Pd.l - Pd.r); }, Y = function(v) { return H - Pd.b - (cl(v, y0, y1) - y0) / (y1 - y0) * (H - Pd.t - Pd.b); };
     var maxG = Math.max.apply(null, R.quad.map(function(s) { return s.gmv3 || 0; }).concat([1]));
     var col = { keep: '--good', negotiate: '--warn', coach: '--info', replace: '--bad' };
     var cx = X(R.avgCost), cy = Y(R.avgOnTime);
-    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Sellers by shipping cost index and on-time dispatch">';
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Sellers by shipping cost share and on-time dispatch">';
     s += '<line x1="' + cx + '" x2="' + cx + '" y1="' + Pd.t + '" y2="' + (H - Pd.b) + '" stroke="' + css('--ink-3') + '" stroke-dasharray="4 4"/><line x1="' + Pd.l + '" x2="' + (W - Pd.r) + '" y1="' + cy + '" y2="' + cy + '" stroke="' + css('--ink-3') + '" stroke-dasharray="4 4"/>';
     [['Keep', Pd.l + 6, Pd.t + 12, 'start'], ['Negotiate price', W - Pd.r - 6, Pd.t + 12, 'end'], ['Coach speed', Pd.l + 6, H - Pd.b - 8, 'start'], ['Replace', W - Pd.r - 6, H - Pd.b - 8, 'end']].forEach(function(q) {
       s += '<text x="' + q[1] + '" y="' + q[2] + '" text-anchor="' + q[3] + '" class="qlab">' + q[0] + '</text>'; });
     R.quad.slice().sort(function(a, b) { return (b.gmv3 || 0) - (a.gmv3 || 0); }).forEach(function(se) {
       var r = 3 + Math.sqrt((se.gmv3 || 0) / maxG) * 9;
-      s += '<circle class="dot" data-card="' + e(se.fullId) + '" cx="' + X(se.ops.freight).toFixed(1) + '" cy="' + Y(100 - se.ops.lateDisp).toFixed(1) + '" r="' + r.toFixed(1) + '" fill="' + css(col[se.quad]) + '" fill-opacity=".55" stroke="' + css(col[se.quad]) + '"' +
-        ' data-tip="' + e(se.id + ' · ' + se.category + ' · cost ' + se.ops.freight.toFixed(2) + '× · on time ' + (100 - se.ops.lateDisp).toFixed(0) + '% · ' + money(se.gmv3, true)) + '"/>';
+      s += '<circle class="dot" data-card="' + e(se.fullId) + '" cx="' + X(se.ops.freightShare).toFixed(1) + '" cy="' + Y(100 - se.ops.lateDisp).toFixed(1) + '" r="' + r.toFixed(1) + '" fill="' + css(col[se.quad]) + '" fill-opacity=".55" stroke="' + css(col[se.quad]) + '"' +
+        ' data-tip="' + e(se.id + ' · ' + se.category + ' · shipping ' + se.ops.freightShare.toFixed(0) + '% of sales · on time ' + (100 - se.ops.lateDisp).toFixed(0) + '% · ' + money(se.gmv3, true)) + '"/>';
     });
-    s += '<text x="' + (W - Pd.r) + '" y="' + (H - 6) + '" text-anchor="end">Shipping cost index → (avg ' + R.avgCost.toFixed(2) + '×)</text><text x="' + Pd.l + '" y="' + (H - 6) + '">' + x0.toFixed(1) + '×</text>';
+    s += '<text x="' + (W - Pd.r) + '" y="' + (H - 6) + '" text-anchor="end">Shipping cost, % of sales → (avg ' + R.avgCost.toFixed(0) + '%)</text><text x="' + Pd.l + '" y="' + (H - 6) + '">' + x0.toFixed(0) + '%</text>';
     s += '<text x="' + (Pd.l - 6) + '" y="' + (Y(y1) + 4) + '" text-anchor="end">100%</text><text x="' + (Pd.l - 6) + '" y="' + (Y(y0) + 4) + '" text-anchor="end">' + y0 + '%</text>' +
       (Math.abs(cy - Y(y1)) > 14 && Math.abs(cy - Y(y0)) > 14 ? '<text x="' + (Pd.l - 6) + '" y="' + (cy + 4) + '" text-anchor="end">' + R.avgOnTime.toFixed(0) + '%</text>' : '');
     s += '<text x="' + (Pd.l - 30) + '" y="' + (Pd.t - 12) + '" class="qaxis">On-time dispatch ↑</text>';
@@ -390,5 +454,5 @@ window.PSPA_PERSONAS = function(UI) {
     UI.bindTips(node); bindCards(node);
   }
 
-  return { render: render, openCard: openCard, PERSONAS: PERSONAS };
+  return { render: render, openCard: openCard, PERSONAS: PERSONAS, stellaSummary: function(page) { return stellaSummary(page); }, bindStella: bindStella, confBadge: confBadge };
 };

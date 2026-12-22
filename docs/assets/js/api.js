@@ -14,7 +14,7 @@ window.PSPA_API = (function() {
     try {
       var p = JSON.parse(atob(t.split('.')[0].replace(/-/g, '+').replace(/_/g, '/')));
       if (!p.x || p.x < Date.now()) { set(''); return null; }
-      return { email: p.e, role: p.r, name: p.n };
+      return { email: p.e, role: p.r, name: p.n, admin: !!p.a };
     } catch (x) { return null; }
   }
   function configured() { return !!CFG.BACKEND_URL; }

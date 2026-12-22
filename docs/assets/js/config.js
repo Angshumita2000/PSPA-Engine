@@ -6,21 +6,33 @@ window.PSPA_CONFIG = {
   // 'local' = data/pspa.json in this repo. 'sheet' = live public Google Sheet.
   DATA_SOURCE: 'local',
   LOCAL_JSON: 'data/pspa.json',
-  SHEET_ID: '1mPK_Z630Wi8qa5_4ZUDuWsvRi92GhoTBhr-Ns7lMN-I',
-  RESOURCE_KEY: '0-rP_yq6yB0Q3R7UppJrzTgQ',
+  SHEET_ID: '1hkLewSeUJhqZS3c7zV9OhGbEA283nPorZx9OXQUQxZY',   // PSPA engine sheet (only used if DATA_SOURCE is 'sheet' and the sheet is public)
+  RESOURCE_KEY: '',
+  // Tabs written by the PSPA engine notebook: the same engine_* tabs the
+  // Apps Script dashboard reads (exported to data/pspa.json by
+  // scripts/engine_to_json.py).
   TABS: {
-    scorecard: 'pspa_scorecard_2018',
-    exec: 'pspa_exec_monthly',
-    watch: 'pspa_live_watchlist',
-    personas: 'pspa_seller_personas',
-    backtest: 'pspa_backtest_2017_2018',
-    earlyWarning: 'pspa_early_warning_overall',
-    hypotheses: 'pspa_hypotheses_by_group',
-    topBottom: 'pspa_top_bottom_10_sanity',
-    summary: 'pspa_summary',
-    anomaly: 'pspa_anomaly_summary',
-    silhouette: 'pspa_kmeans_silhouette',
-    backtestTests: 'pspa_backtest_tests'
+    scorecard: 'engine_scorecard',
+    exec: 'engine_exec_monthly',
+    watch: 'engine_watchlist',
+    personas: 'engine_personas',
+    personaSummary: 'engine_persona_summary',
+    backtest: 'engine_backtest',
+    backtestTests: 'engine_backtest_tests',
+    baseline: 'engine_baseline_comparison',
+    earlyWarning: 'engine_early_warning',
+    hypotheses: 'engine_hypotheses_by_group',
+    hypothesesAll: 'engine_hypotheses',
+    drivers: 'engine_risk_drivers',
+    insights: 'engine_insights',
+    topBottom: 'engine_sanity_top_bottom',
+    summary: 'engine_summary',
+    anomaly: 'engine_anomaly_summary',
+    silhouette: 'engine_silhouette',
+    stability: 'engine_stability',
+    sensitivity: 'engine_weight_sensitivity',
+    calibration: 'engine_calibration',
+    market: 'marketplace_month'
   },
   // Per-seller operating rates from the v3 CausalGuard workbook (late shipping,
   // courier delays, reviews, freight). Made by scripts/v3_to_json.py.
@@ -81,10 +93,10 @@ window.PSPA_CONFIG = {
     CTA_LEDE: 'PSPA gives every seller one health score, compares it with its category and warns you a month ahead.',
     // Four short blocks under the final call to action.
     ABOUT: [
-      { h: 'What we do', p: 'We score every marketplace seller every month, flag who is slipping before customers feel it, and tell each team what to do next: protect, grow, coach or replace.' },
-      { h: 'Who we are', p: 'PSPA (Partner Synergy & Performance Analytics) is a small analytics team turning order, delivery and review data into decisions for executives, partner managers and procurement.' },
-      { h: 'Our objective', p: 'Keep more of every rupee of sales with sellers customers can trust, and treat sellers fairly by separating their mistakes from courier delays.' },
-      { h: 'What is the health score?', p: 'A 0–100 Partner Health Score that compares a seller with others in its category on customer experience, reliability, speed, price and consistency. 50+ is healthy, 75+ is top tier.' }
+      { h: 'What we do', link: '#/overview', linkText: 'Open the dashboard', p: 'We score every marketplace seller every month, flag who is slipping before customers feel it, and tell each team what to do next: protect, grow, coach or replace.' },
+      { h: 'Who we are', link: '#/insights', linkText: 'Read our insights', p: 'PSPA (Partner Synergy & Performance Analytics) is a small analytics team turning order, delivery and review data into decisions for executives, partner managers and procurement.' },
+      { h: 'Our objective', link: '#/overview', linkText: 'See today’s sales at risk', p: 'Keep more of every rupee of sales with sellers customers can trust, and treat sellers fairly by separating their mistakes from courier delays.' },
+      { h: 'What is the health score?', link: '#/proof', linkText: 'See how it was tested', p: 'A 0–100 Partner Health Score that compares a seller with others in its category on customer experience, reliability, speed, price and consistency. 50+ is healthy, 75+ is top tier.' }
     ],
     ERAS: [
       { src: 'assets/img/eras/01-stone-age.jpg', era: 'c. 10,000 BCE', title: 'Barter: flint for furs' },

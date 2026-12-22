@@ -532,3 +532,92 @@ html.lenis, html.lenis body { height: auto; }
 .st-fine { margin: 0; padding: 6px 14px 10px; font-size: 11px; color: var(--ink-3); }
 @media (prefers-reduced-motion: reduce) { .st-fab .st-star, .st-fab .st-spark { animation: none; } }
 @media (max-width: 700px) { .st { right: 14px; bottom: 14px; } .st-hello { display: none; } }
+
+/* ================================== v10: stakeholder chart palette ====== */
+/* One calm, colour-blind-safe palette for every chart. UI colours (text,
+   buttons, status) are unchanged; only charts and chart-like bars use these. */
+:root, [data-theme="light"] {
+  --viz-1: #2F5D7C;      /* main series: deep teal-blue */
+  --viz-2: #9DB4C8;      /* comparison series: soft blue-grey */
+  --viz-pos: #4F9A7F;    /* healthy / good: sage */
+  --viz-neg: #D8735A;    /* at risk / bad: soft coral */
+  --viz-warn: #E1B15A;   /* caution: sand */
+  --viz-info: #6F92B8;   /* neutral highlight: steel blue */
+  --viz-target: #C99A3E; /* target lines */
+  --viz-band: rgba(47, 93, 124, 0.07);
+}
+[data-theme="dark"] {
+  --viz-1: #8DBBDB;
+  --viz-2: #56718A;
+  --viz-pos: #72C3A3;
+  --viz-neg: #EE8F78;
+  --viz-warn: #EEC47A;
+  --viz-info: #9AB7DB;
+  --viz-target: #E8BE6A;
+  --viz-band: rgba(141, 187, 219, 0.08);
+}
+.chart, .tiles, .mix, .hbar, .dimbar, .scorebar, .minibar, .legend, .spark, .seg-card, .fp, .bench, .scard, .tile, .dimrow, .conf {
+  --chart-1: var(--viz-1); --chart-2: var(--viz-2);
+  --good: var(--viz-pos); --bad: var(--viz-neg); --warn: var(--viz-warn); --info: var(--viz-info);
+  --accent: var(--viz-neg); --band: var(--viz-band);
+}
+.hbar-t, .dimbar, .scorebar, .mix-b { border-radius: 2px; overflow: visible; }
+.hbar-t > i, .dimbar > i, .scorebar > i { border-radius: 2px; }
+
+/* Settings */
+.setrow { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 16px 0; border-bottom: 1px solid var(--rule); }
+.setrow b { font-weight: 600; }
+.setrow .fine { margin: 4px 0 0; max-width: 46ch; }
+
+/* Confidence badge */
+.conf { display: inline-flex; align-items: center; gap: 6px; font: 500 11px var(--mono); letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border: 1px solid currentColor; border-radius: 999px; white-space: nowrap; vertical-align: middle; }
+.conf.High { color: var(--viz-pos); } .conf.Medium { color: var(--viz-info); } .conf.Low { color: var(--viz-warn); }
+.conf-line { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+.why { display: block; font-size: 12px; color: var(--ink-2); margin-top: 3px; white-space: normal; }
+.why b { font-weight: 600; color: var(--ink); }
+
+/* Seller segments */
+.segs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--s4); border-top: 2px solid var(--ink); }
+.seg-card { padding: 18px 0 8px; }
+.seg-card h3 { font: 400 22px/1.15 var(--serif); margin: 6px 0 4px; }
+.seg-card .meta { font-size: 13px; color: var(--ink-2); margin-bottom: 10px; }
+.seg-card .share { font: 400 34px/1 var(--serif); }
+.seg-card .play { margin-top: 10px; padding: 8px 10px; background: var(--viz-band); font-size: 13px; }
+.seg-card .hbar { grid-template-columns: 96px 1fr 34px; padding: 4px 0; font-size: 12px; }
+.seg-card .hbar-t { height: 7px; }
+
+/* Forest plot (effect sizes with 95% ranges) */
+.fp { width: 100%; }
+.fp-row { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(200px, 3fr) 230px; gap: 14px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--rule); font-size: 13px; }
+.fp-row .lab b { display: block; font-weight: 600; }
+.fp-row .lab span { color: var(--ink-3); font-size: 12px; }
+.fp-row .num { text-align: right; font-size: 12px; line-height: 1.7; white-space: nowrap; }
+.fp-axis { position: relative; height: 22px; }
+.fp-axis .zero { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 1px dashed var(--ink-3); }
+.fp-axis .ci { position: absolute; top: 10px; height: 2px; background: var(--chart-1); }
+.fp-axis .pt { position: absolute; top: 5px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--chart-1); border: 2px solid var(--bg); }
+.fp-row.ns .ci, .fp-row.ns .pt { background: var(--chart-2); }
+.fp-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); padding-top: 6px; }
+
+/* Proof & Insights */
+.pill-ok, .pill-warn { display: inline-block; font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.pill-ok { color: var(--viz-pos); } .pill-warn { color: var(--viz-warn); }
+.callout { padding: 14px 16px; border-left: 3px solid var(--viz-info); background: var(--viz-band); font-size: 14px; margin: 12px 0 0; }
+.ins-list { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--ink); counter-reset: ins; }
+.ins-list li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 16px; padding: 18px 0; border-bottom: 1px solid var(--rule); }
+.ins-list li::before { counter-increment: ins; content: counter(ins, decimal-leading-zero); font: 400 28px/1 var(--serif); color: var(--viz-1); }
+.ins-list h3 { font: 400 22px/1.2 var(--serif); margin: 0 0 6px; }
+.ins-list p { margin: 4px 0 0; font-size: 14px; color: var(--ink-2); max-width: 75ch; }
+.ins-list p b { color: var(--ink); font-weight: 600; }
+.ins-list .go { margin-top: 8px; font-size: 13px; }
+.go-link { font-size: 13px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--viz-1); }
+.go-link:hover { color: var(--ink); }
+.pairbar { display: grid; grid-template-columns: minmax(150px, 1.4fr) minmax(0, 3fr) 120px; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 13px; }
+.pairbar .bars { display: flex; flex-direction: column; gap: 4px; }
+.pairbar .bars i { display: block; height: 8px; border-radius: 2px; }
+.stella-sum { margin-top: var(--s5); display: flex; align-items: center; gap: 14px; padding: 16px 18px; border: 1px dashed var(--rule-strong); }
+.stella-sum p { margin: 0; flex: 1; font-size: 14px; color: var(--ink-2); }
+@media (max-width: 900px) { .segs { grid-template-columns: 1fr; } .fp-row, .pairbar { grid-template-columns: 1fr; } }
+.subh { font: 500 13px var(--sans); color: var(--ink-2); margin: 22px 0 6px; }
+.subh .dim { font-weight: 400; }
+.ld-about .go-link { display: inline-block; margin-top: 10px; }

@@ -73,11 +73,11 @@ jobs:
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
           ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
-          ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS || format('https://{0}.github.io', github.repository_owner) }}
+          ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS || format('https://{0}.github.io', github.repository_owner) }}  # backend lowercases this
           AUTO_APPROVE: ${{ vars.AUTO_APPROVE || 'true' }}
           REQUIRE_APPROVAL_FOR: ${{ vars.REQUIRE_APPROVAL_FOR }}
           ALLOWED_EMAIL_DOMAINS: ${{ vars.ALLOWED_EMAIL_DOMAINS }}
-          MODEL: ${{ vars.MODEL || 'gemini-2.5-flash' }}
+          MODEL: ${{ vars.MODEL || 'gemini-3.5-flash-lite' }}
           GCP_REGION_AI: ${{ vars.GCP_REGION_AI || 'us-central1' }}
         run: |
           python3 - <<'EOF'
@@ -113,17 +113,12 @@ jobs:
           echo "### Backend live: $URL" >> "$GITHUB_STEP_SUMMARY"
 
   site:
-    name: Site (GitHub Pages)
+    name: Site (build)
     needs: backend
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -151,5 +146,27 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs
+
+  # Publishing runs in its own job so GitHub has finished registering the
+  # uploaded site first (avoids "No artifacts named github-pages were found").
+  pages:
+    name: Site (publish to GitHub Pages)
+    needs: site
+    if: ${{ !cancelled() && needs.site.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url || steps.pages_retry.outputs.page_url }}
+    steps:
       - id: pages
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - name: Wait before retrying
+        if: steps.pages.outcome == 'failure'
+        run: sleep 45
+      - id: pages_retry
+        if: steps.pages.outcome == 'failure'
         uses: actions/deploy-pages@v4

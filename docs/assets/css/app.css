@@ -621,3 +621,12 @@ html.lenis, html.lenis body { height: auto; }
 .subh { font: 500 13px var(--sans); color: var(--ink-2); margin: 22px 0 6px; }
 .subh .dim { font-weight: 400; }
 .ld-about .go-link { display: inline-block; margin-top: 10px; }
+
+/* Theme switch: compact round button, top-right corner */
+.theme-fab { position: fixed; top: 14px; right: 18px; z-index: 45; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; padding: 0;
+  border: 1px solid var(--rule-strong); background: var(--surface); cursor: pointer; font-size: 17px; line-height: 1;
+  transition: transform 180ms var(--od-ease), background 180ms var(--od-ease); }
+.theme-fab:hover { transform: rotate(-12deg) scale(1.06); background: var(--band); }
+.theme-fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.content .main { padding-top: calc(var(--s5) + 18px); }
+@media (max-width: 900px) { .theme-fab { top: 9px; right: 12px; width: 34px; height: 34px; font-size: 15px; } .content .main { padding-top: var(--s5); } }
